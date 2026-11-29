@@ -49,7 +49,7 @@ permissions:
 env:
   # Google's mirror of Maven Central, asked before Central by buildSrc/repos.gradle: Central
   # answers runners that share an address with 429 Too Many Requests (fork-train-16).
-  COMPOSE_MAVEN_MIRROR: https://maven-central.storage-download.googleapis.com/maven2
+  COMPOSE_MAVEN_MIRROR: https://maven-central.storage-download.googleapis.com/maven2 https://plugins.gradle.org/m2
   # The same mirror for Amper (extended/publish-local-all.sh runs ./kotlin and kotlin.bat),
   # which reads this in place of repo1.maven.org (fork-train-21: kotlin-build-tools-impl, 429).
   KOTLIN_DEFAULT_MAVEN_CENTRAL_URL: https://maven-central.storage-download.googleapis.com/maven2
