@@ -1243,6 +1243,23 @@ int32_t dxc_native_context_menu(void *view, const char *items) {
 }
 
 /*
+ * The entry menus of the macOS and Windows windows (NSMenu, TrackPopupMenuEx), which this
+ * window does not put up: an X11 desktop has no menu of its own to show, and the renderer draws
+ * entry menus here. The native image links one body of Kotlin for every desktop, so the symbols
+ * it names exist here too, as the context menu above does. Answers that nothing could be put up.
+ */
+int32_t dxc_native_popup_menu(void *view, const char *lines, const uint8_t *icons, const int32_t *icon_sizes,
+                              int32_t icon_count, float x, float y, float width, float height, int32_t rtl, char *out,
+                              int32_t capacity) {
+    (void)view; (void)lines; (void)icons; (void)icon_sizes; (void)icon_count;
+    (void)x; (void)y; (void)width; (void)height; (void)rtl;
+    if (out != NULL && capacity > 0) out[0] = 0;
+    return -1;
+}
+
+void dxc_native_popup_menu_close(void) {}
+
+/*
  * The Windows window's own edit menu, which this window has not got: the scene draws the
  * text context menu here. Answered for the same reason as the menu above.
  */
