@@ -5,6 +5,7 @@ import kotlinx.cinterop.ByteVar
 import kotlinx.cinterop.get
 import kotlinx.cinterop.readBytes
 import kotlinx.cinterop.set
+import org.thisisthepy.compose.window.win32SharedEvent
 import org.thisisthepy.compose.window.AccessibleElement
 import org.thisisthepy.compose.window.TextScale
 import org.thisisthepy.compose.window.WindowEvent
@@ -44,7 +45,9 @@ object Win32Records {
             readPlainEvent(record)
         }
 
-    private fun readPlainEvent(record: dxc_event): WindowEvent = WindowEvent(
+    // In the shared numbering (common's Win32Keys): a key as its AppKit key code and the
+    // modifiers as NSEvent's bits, as the macOS and X11 windows hand them over.
+    private fun readPlainEvent(record: dxc_event): WindowEvent = win32SharedEvent(WindowEvent(
         kind = record.kind,
         x = record.x,
         y = record.y,
@@ -54,7 +57,7 @@ object Win32Records {
         codePoint = record.code_point,
         text = readText(record.text),
         timeMillis = record.time_millis,
-    )
+    ))
 
     /**
      * One element of the accessibility tree, written into the record UI Automation reads:

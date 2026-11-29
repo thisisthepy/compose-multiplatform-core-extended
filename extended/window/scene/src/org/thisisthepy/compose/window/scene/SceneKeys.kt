@@ -93,6 +93,20 @@ internal fun composeKey(platformKey: Int): Key = when (platformKey) {
     0x67 -> Key.F11
     0x6F -> Key.F12
     0x6E -> Key.Menu
+    // The punctuation keys by where they sit on a US board, and Caps Lock: what they type on
+    // another layout arrives as text, and the key is still known for a shortcut.
+    0x29 -> Key.Semicolon
+    0x18 -> Key.Equals
+    0x2B -> Key.Comma
+    0x1B -> Key.Minus
+    0x2F -> Key.Period
+    0x2C -> Key.Slash
+    0x32 -> Key.Grave
+    0x21 -> Key.LeftBracket
+    0x2A -> Key.Backslash
+    0x1E -> Key.RightBracket
+    0x27 -> Key.Apostrophe
+    0x39 -> Key.CapsLock
     // The modifiers on their own, which a window sends when one is pressed alone (fork #337).
     ModifierKeys.SHIFT -> Key.ShiftLeft
     ModifierKeys.RIGHT_SHIFT -> Key.ShiftRight

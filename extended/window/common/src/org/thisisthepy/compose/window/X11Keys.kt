@@ -24,10 +24,10 @@ fun x11IsShiftDelete(keysym: Long, state: Int): Boolean =
 
 /** The key number for an X11 keysym, or [NO_KEY] where the key only types a character. */
 fun x11KeyNumber(keysym: Long): Int {
-    if (keysym in XK_LOWER_A..XK_LOWER_Z) return X11_LETTERS[(keysym - XK_LOWER_A).toInt()]
-    if (keysym in XK_UPPER_A..XK_UPPER_Z) return X11_LETTERS[(keysym - XK_UPPER_A).toInt()]
-    if (keysym in XK_ZERO..XK_NINE) return X11_DIGITS[(keysym - XK_ZERO).toInt()]
-    if (keysym in XK_F1..XK_F12) return X11_FUNCTION_KEYS[(keysym - XK_F1).toInt()]
+    if (keysym in XK_LOWER_A..XK_LOWER_Z) return APPKIT_LETTERS[(keysym - XK_LOWER_A).toInt()]
+    if (keysym in XK_UPPER_A..XK_UPPER_Z) return APPKIT_LETTERS[(keysym - XK_UPPER_A).toInt()]
+    if (keysym in XK_ZERO..XK_NINE) return APPKIT_DIGITS[(keysym - XK_ZERO).toInt()]
+    if (keysym in XK_F1..XK_F12) return APPKIT_FUNCTION_KEYS[(keysym - XK_F1).toInt()]
     return when (keysym) {
         XK_RETURN, XK_KP_ENTER -> 0x24
         XK_TAB, XK_ISO_LEFT_TAB -> 0x30
@@ -175,13 +175,15 @@ private const val XK_F1 = 0xFFBEL
 private const val XK_F12 = 0xFFC9L
 
 // a to z, then 0 to 9, each as the board numbers them.
-private val X11_LETTERS = intArrayOf(
+// AppKit's key codes for A to Z in alphabetical order, 0 to 9, and F1 to F12: the shared
+// numbering of the letters, which X11Keys and Win32Keys both reach by position.
+internal val APPKIT_LETTERS = intArrayOf(
     0x00, 0x0B, 0x08, 0x02, 0x0E, 0x03, 0x05, 0x04, 0x22, 0x26, 0x28, 0x25, 0x2E,
     0x2D, 0x1F, 0x23, 0x0C, 0x0F, 0x01, 0x11, 0x20, 0x09, 0x0D, 0x07, 0x10, 0x06,
 )
-private val X11_DIGITS = intArrayOf(0x1D, 0x12, 0x13, 0x14, 0x15, 0x17, 0x16, 0x1A, 0x1C, 0x19)
+internal val APPKIT_DIGITS = intArrayOf(0x1D, 0x12, 0x13, 0x14, 0x15, 0x17, 0x16, 0x1A, 0x1C, 0x19)
 
 // F1 to F12. The keysyms run in order and the board's numbers do not.
-private val X11_FUNCTION_KEYS = intArrayOf(
+internal val APPKIT_FUNCTION_KEYS = intArrayOf(
     0x7A, 0x78, 0x63, 0x76, 0x60, 0x61, 0x62, 0x64, 0x65, 0x6D, 0x67, 0x6F,
 )

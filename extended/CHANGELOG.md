@@ -13,6 +13,11 @@ adds: the window modules, the design systems, the skiko scripts and the packagin
   key's press or release (`AppKitModifierKeys`, shared), the X11 windows number the modifier
   keysyms, and the scene's window info reads what the window heard instead of Compose's global,
   which only the AWT window set. Losing the keyboard lets go of every modifier.
+- **Change.** The Win32 window's events are in the shared numbering, as the macOS and X11
+  windows' are: a key as its AppKit key code and modifiers as NSEvent's bits (common's
+  `Win32Keys`, applied by both readers), with Shift, Control and Alt sided. A consumer that
+  mapped the raw virtual keys and the 1/2/4/8 modifier bits itself reads the shared ones now.
+  The scene also knows the punctuation keys and Caps Lock.
 - **Fix.** The macOS Kotlin/Native full-size window hides its toolbar and clears the caption
   in full screen, removing the opaque band above the content. It restores the previous toolbar
   visibility and windowed caption when full screen ends or AppKit cannot enter it. (#323)

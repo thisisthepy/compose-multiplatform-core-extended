@@ -5119,7 +5119,7 @@ static LRESULT dxc_window_message(HWND window, UINT message, WPARAM wparam, LPAR
             dxc_show_edit_menu(window, 1, none);
             return 0;
         }
-        dxc_push_key(dxc_key_is_press(message) ? DXC_EVENT_KEY_DOWN : DXC_EVENT_KEY_UP, wparam);
+        dxc_push_key(dxc_key_is_press(message) ? DXC_EVENT_KEY_DOWN : DXC_EVENT_KEY_UP, dxc_sided_key(wparam, lparam));
         if (dxc_key_passes_to_system(message, wparam)) break;
         return 0;
     case WM_CONTEXTMENU:

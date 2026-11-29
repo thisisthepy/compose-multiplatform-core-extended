@@ -11,6 +11,7 @@ import kotlinx.cinterop.set
 import kotlinx.cinterop.sizeOf
 import kotlinx.cinterop.ptr
 import kotlinx.cinterop.toLong
+import org.thisisthepy.compose.window.ModifierKeys
 import org.thisisthepy.compose.window.AccessibleAction
 import org.thisisthepy.compose.window.AccessibleElement
 import org.thisisthepy.compose.window.AccessibleState
@@ -117,10 +118,23 @@ class Win32RecordsTest {
         val text = "éa".encodeToByteArray()
         for (index in text.indices) record.text[index] = text[index]
         record.text[text.size] = 0
+        // The window's Control (2) in NSEvent's bit, as every window hands modifiers over.
         assertEquals(
-            WindowEvent(WindowEvent.POINTER_MOVE, 12.5f, 3f, 1, 2, 65, 0x61, "éa"),
+            WindowEvent(WindowEvent.POINTER_MOVE, 12.5f, 3f, 1, ModifierKeys.CONTROL_BIT, 65, 0x61, "éa"),
             Win32Records.readEvent(record),
         )
+    }
+
+    /** A key in the shared numbering: Alt on the right alone, as the window hands it over (fork #337). */
+    @Test
+    fun aKeyIsReadInTheSharedNumbering() = memScoped {
+        val record = alloc<dxc_event>()
+        record.kind = WindowEvent.KEY_DOWN
+        record.modifiers = 4
+        record.key_code = 0xA5
+        val event = Win32Records.readEvent(record)
+        assertEquals(ModifierKeys.RIGHT_OPTION, event.keyCode)
+        assertEquals(ModifierKeys.OPTION_BIT, event.modifiers)
     }
 
     /**

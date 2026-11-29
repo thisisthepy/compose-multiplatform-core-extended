@@ -1670,6 +1670,16 @@ static void function_keys_reach_the_scene(void) {
         CHECK(!dxc_key_passes_to_system(message, VK_SHIFT));
     }
     CHECK(VK_F10 == 0x79 && VK_APPS == 0x5D);
+    // A modifier pressed alone reaches the scene with its side (fork #337): the right Alt and
+    // Control by the extended bit, the right Shift by its scan code.
+    CHECK(dxc_sided_key(VK_MENU, (LPARAM)(0x38 << 16)) == VK_LMENU);
+    CHECK(dxc_sided_key(VK_MENU, (LPARAM)((0x38 << 16) | (1 << 24))) == VK_RMENU);
+    CHECK(dxc_sided_key(VK_CONTROL, (LPARAM)(0x1D << 16)) == VK_LCONTROL);
+    CHECK(dxc_sided_key(VK_CONTROL, (LPARAM)((0x1D << 16) | (1 << 24))) == VK_RCONTROL);
+    CHECK(dxc_sided_key(VK_SHIFT, (LPARAM)(0x2A << 16)) == VK_LSHIFT);
+    CHECK(dxc_sided_key(VK_SHIFT, (LPARAM)(0x36 << 16)) == VK_RSHIFT);
+    CHECK(dxc_sided_key(VK_LWIN, (LPARAM)((0x5B << 16) | (1 << 24))) == VK_LWIN);
+    CHECK(dxc_sided_key('A', (LPARAM)(0x1E << 16)) == 'A');
     CHECK(!dxc_key_is_press(WM_CHAR));
     CHECK(!dxc_key_is_press(WM_SYSCHAR));
 }

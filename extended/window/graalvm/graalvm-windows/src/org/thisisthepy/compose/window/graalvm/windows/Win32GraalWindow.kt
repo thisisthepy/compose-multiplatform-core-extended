@@ -490,7 +490,8 @@ internal fun win32Event(raw: WindowEvent): WindowEvent =
     if (raw.kind == WindowEvent.TEXT_SCALE_CHANGED) {
         WindowEvent.TextScaleChanged(TextScale.fromWindowsPercent(raw.x.toInt()))
     } else {
-        raw
+        // The shared numbering, as the Kotlin/Native reader hands it over (common's Win32Keys).
+        org.thisisthepy.compose.window.win32SharedEvent(raw)
     }
 
 private const val EVENT_TEXT_OFFSET = 28
