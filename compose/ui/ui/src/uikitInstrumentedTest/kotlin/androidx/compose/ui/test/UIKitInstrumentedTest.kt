@@ -186,6 +186,9 @@ internal class UIKitInstrumentedTest(
     private val useHostingView: Boolean
 ) {
     companion object {
+        /** The longest wait for UIKit to apply a requested interface orientation. */
+        internal val InterfaceOrientationChangeDuration = 700.milliseconds
+
         fun delay(timeoutMillis: Long) {
             val runLoop = NSRunLoop.currentRunLoop()
             runLoop.runUntilDate(NSDate.dateWithTimeIntervalSinceNow(timeoutMillis.toDouble() / 1000.0))
@@ -274,8 +277,31 @@ internal class UIKitInstrumentedTest(
         waitForIdle()
 
         if (appDelegate.requestInterfaceOrientationChangeIfNeeded(interfaceOrientation)) {
-            delay(700)
+            waitForInterfaceOrientation(interfaceOrientation)
         }
+    }
+
+    /**
+     * Waits until the window has rotated to an orientation [mask] allows, its bounds included,
+     * and the layout that follows is done (JetBrains #3407, #3601, ported). The device may not
+     * support the orientation (portrait upside down on iPhones with Face ID), so it stops
+     * waiting for the rotation after [InterfaceOrientationChangeDuration].
+     */
+    private fun waitForInterfaceOrientation(mask: UIInterfaceOrientationMask) {
+        val window = checkNotNull(appDelegate.window)
+        val wantsLandscape = mask and (UIInterfaceOrientationMaskLandscapeLeft or UIInterfaceOrientationMaskLandscapeRight) != 0uL &&
+            mask and (UIInterfaceOrientationMaskPortrait or UIInterfaceOrientationMaskPortraitUpsideDown) == 0uL
+        fun isOrientationApplied(): Boolean {
+            val orientation = window.windowScene?.interfaceOrientation ?: return false
+            val applied = (1uL shl orientation.toInt()) and mask != 0uL
+            val landscape = window.bounds.useContents { size.width > size.height }
+            return applied && landscape == wantsLandscape
+        }
+        val endTime = TimeSource.Monotonic.markNow() + InterfaceOrientationChangeDuration
+        while (!isOrientationApplied() && TimeSource.Monotonic.markNow() < endTime) {
+            delay(5)
+        }
+        waitForIdle()
     }
 
     fun tearDown() {
