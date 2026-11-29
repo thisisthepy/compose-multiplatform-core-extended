@@ -153,6 +153,9 @@ class MacosWindow(
 
     var onEvent: ((WindowEvent) -> Unit)? = null
 
+    // Which modifier keys are down, for flagsChanged:, which says only that one changed.
+    private val modifierKeys = org.thisisthepy.compose.window.AppKitModifierKeys()
+
     /**
      * Stands in for the view's input context, for a test that has to know what the input
      * method answers a key with. Null is the system's input method.
@@ -423,6 +426,7 @@ class MacosWindow(
         override fun resignKeyWindow() {
             super.resignKeyWindow()
             isTheKeyWindow = false
+            modifierKeys.clear()
             view.needsDisplay = true
             slots?.keyChanged(false)
         }
@@ -859,6 +863,23 @@ class MacosWindow(
             } finally {
                 inKeyDown = false
             }
+        }
+
+        // A modifier key pressed or let go alone, which AppKit sends as neither keyDown: nor
+        // keyUp: (fork #337): an unfocused code editor hears Option go down and up.
+        override fun flagsChanged(event: NSEvent) {
+            val raw = WindowEvent(
+                kind = WindowEvent.FLAGS_CHANGED,
+                x = 0f,
+                y = 0f,
+                buttons = 0,
+                modifiers = event.modifierFlags.toInt(),
+                keyCode = event.keyCode.toInt(),
+                codePoint = 0,
+                text = "",
+            )
+            modifierKeys.heard(raw)?.let { onEvent?.invoke(it) }
+            super.flagsChanged(event)
         }
 
         private fun handleByInputMethod(event: NSEvent): Boolean =

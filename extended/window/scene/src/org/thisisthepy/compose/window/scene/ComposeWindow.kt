@@ -126,6 +126,8 @@ class ComposeWindowHost(
     private var scene: ComposeScene? = null
     // Where the pointer last was, which is where a scroll goes.
     private val pointer = ScenePointer()
+    // The modifier keys held, for LocalWindowInfo (fork #337).
+    private val modifiers = SceneModifiers()
     private var surface: WindowSurface? = null
     private var frames: WindowFrames? = null
     private var theme by mutableStateOf(SystemTheme.Light)
@@ -185,6 +187,7 @@ class ComposeWindowHost(
         override fun onFocusChanged(focused: Boolean) {
             if (windowFocused == focused) return
             windowFocused = focused
+            if (!focused) modifiers.clear()
             requestFrame()
         }
 
@@ -227,6 +230,7 @@ class ComposeWindowHost(
                 doubleClickMillis = platform.doubleClickMillis,
                 back = back,
                 focused = { windowFocused },
+                keyboardModifiers = { modifiers.value },
             ),
         )
         val cursorBlink = !isIdleSoakEnabled()
@@ -358,6 +362,7 @@ class ComposeWindowHost(
                 platform.endComposition()
                 if (settleBetween) settle() else runPendingWork()
             }
+            modifiers.heard(event)
             current.receive(event, pointer, timeMillis = eventClock.timeOf(event.timeMillis), unused = ::keyLeftAlone)
             when (event.kind) {
                 WindowEvent.TEXT_COMMIT -> textInput.commit(event.text)

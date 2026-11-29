@@ -306,6 +306,39 @@ static void check_function_keys(NSWindow *window, void *view_pointer) {
     }
 }
 
+// A modifier key pressed and let go alone (fork #337): AppKit sends flagsChanged:, which reaches
+// the queue as its key code and the flags after it, for the Kotlin side to call a press or a
+// release. Caps Lock goes through too; the Kotlin side drops it.
+static void check_modifier_keys(NSWindow *window, void *view_pointer) {
+    NSView *view = (__bridge NSView *)view_pointer;
+    struct dxc_event event;
+    while (dxc_native_poll_event(&event)) {}
+    // kVK_Option down, then up.
+    static const NSEventModifierFlags flags[] = {NSEventModifierFlagOption, 0};
+    for (int index = 0; index < 2; index++) {
+        NSEvent *changed = [NSEvent keyEventWithType:NSEventTypeFlagsChanged
+                                            location:NSZeroPoint
+                                       modifierFlags:flags[index]
+                                           timestamp:0
+                                        windowNumber:window.windowNumber
+                                             context:nil
+                                          characters:@""
+                         charactersIgnoringModifiers:@""
+                                           isARepeat:NO
+                                             keyCode:0x3A];
+        [view flagsChanged:changed];
+    }
+    int seen = 0;
+    while (dxc_native_poll_event(&event)) {
+        if (event.kind != DXC_EVENT_FLAGS_CHANGED) continue;
+        CHECK(event.key_code == 0x3A, "flagsChanged arrived for key 0x%x", event.key_code);
+        CHECK(((event.modifiers & NSEventModifierFlagOption) != 0) == (seen == 0),
+              "flagsChanged %d carries the flags after it", seen);
+        seen++;
+    }
+    CHECK(seen == 2, "%d flagsChanged events for Option down and up", seen);
+}
+
 // The editing shortcuts, as AppKit offers them: to the view's key equivalents before the menu
 // bar. Command A, C, X, V, Z and Shift Command Z are claimed and reach the queue as a press
 // and a release with Command held, and type nothing; Command Q is left to the menu bar.
@@ -601,6 +634,7 @@ int main(void) {
         check_event_time(windows[0], opened[0].view);
         check_function_keys(windows[0], opened[0].view);
         check_editing_shortcuts(windows[0], opened[0].view);
+        check_modifier_keys(windows[0], opened[0].view);
         check_right_click_menus(windows[0], opened[0].view);
         check_popup_menu();
         check_layer_resize_sync(opened[0].view);

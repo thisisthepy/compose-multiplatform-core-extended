@@ -93,4 +93,20 @@ class X11KeysTest {
         val insert = keyEventsFor(press = true, state = X11_SHIFT_MASK, keysym = 0xFF63L, text = "").single()
         assertEquals(0x72, insert.keyCode)
     }
+
+    @Test
+    fun a_modifier_pressed_alone_is_a_key_of_its_own() {
+        assertEquals(ModifierKeys.SHIFT, x11KeyNumber(0xFFE1L))
+        assertEquals(ModifierKeys.RIGHT_SHIFT, x11KeyNumber(0xFFE2L))
+        assertEquals(ModifierKeys.CONTROL, x11KeyNumber(0xFFE3L))
+        assertEquals(ModifierKeys.RIGHT_CONTROL, x11KeyNumber(0xFFE4L))
+        assertEquals(ModifierKeys.OPTION, x11KeyNumber(0xFFE9L))
+        assertEquals(ModifierKeys.RIGHT_OPTION, x11KeyNumber(0xFFEAL))
+        assertEquals(ModifierKeys.OPTION, x11KeyNumber(0xFFE7L))
+        assertEquals(ModifierKeys.COMMAND, x11KeyNumber(0xFFEBL))
+        assertEquals(ModifierKeys.RIGHT_COMMAND, x11KeyNumber(0xFFECL))
+        // Alt's own press, as the server sends it: no Alt in the state yet, no text.
+        val press = keyEventsFor(press = true, state = 0, keysym = 0xFFE9L, text = "")
+        assertEquals(listOf(WindowEvent(WindowEvent.KEY_DOWN, 0f, 0f, 0, 0, ModifierKeys.OPTION, 0, "")), press)
+    }
 }

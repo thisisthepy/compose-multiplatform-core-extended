@@ -7,6 +7,11 @@
 
 ### 창 모듈 (`org.thisisthepy.compose.window`)
 
+- **수정.** 수정 키만 눌렀다 떼도 장면에 키로 도착하고, `LocalWindowInfo.current.keyboardModifiers` 가
+  포인터 이동이나 포커스된 필드 없이도 눌린 키를 따릅니다 (#337, compose-rust #1089). 두 macOS 창은
+  `flagsChanged:` 를 그 키의 누름이나 뗌으로 바꾸고(공유 `AppKitModifierKeys`), X11 창은 수정 키의
+  keysym 에 번호를 붙이며, 장면의 창 정보는 AWT 창만 설정하던 Compose 전역값 대신 창이 들은 것을
+  읽습니다. 키보드를 잃으면 모든 수정 키를 뗀 것으로 봅니다.
 - **수정.** macOS Kotlin/Native의 전체 크기 콘텐츠 창은 전체 화면에서 도구 막대와 캡션을 숨겨 콘텐츠 위의
   불투명한 띠를 없앱니다. 전체 화면을 종료하거나 AppKit이 전체 화면에 진입하지 못하면 도구 막대가 보이던 상태와
   창 모드의 캡션을 복원합니다. (#323)

@@ -46,6 +46,16 @@ fun x11KeyNumber(keysym: Long): Int {
         XK_NEXT -> 0x79
         // The key beside the right Control on a PC board, which asks for the context menu.
         XK_MENU -> 0x6E
+        // The modifiers, so one pressed alone reaches the scene as a key (fork #337). Meta is
+        // what some layouts call the Alt keys; Super lands on Command, as its bit does.
+        XK_SHIFT_L -> ModifierKeys.SHIFT
+        XK_SHIFT_R -> ModifierKeys.RIGHT_SHIFT
+        XK_CONTROL_L -> ModifierKeys.CONTROL
+        XK_CONTROL_R -> ModifierKeys.RIGHT_CONTROL
+        XK_ALT_L, XK_META_L -> ModifierKeys.OPTION
+        XK_ALT_R, XK_META_R -> ModifierKeys.RIGHT_OPTION
+        XK_SUPER_L -> ModifierKeys.COMMAND
+        XK_SUPER_R -> ModifierKeys.RIGHT_COMMAND
         else -> NO_KEY
     }
 }
@@ -151,6 +161,16 @@ private const val XK_DELETE = 0xFFFFL
 private const val XK_INSERT = 0xFF63L
 private const val XK_ISO_LEFT_TAB = 0xFE20L
 private const val XK_MENU = 0xFF67L
+private const val XK_SHIFT_L = 0xFFE1L
+private const val XK_SHIFT_R = 0xFFE2L
+private const val XK_CONTROL_L = 0xFFE3L
+private const val XK_CONTROL_R = 0xFFE4L
+private const val XK_META_L = 0xFFE7L
+private const val XK_META_R = 0xFFE8L
+private const val XK_ALT_L = 0xFFE9L
+private const val XK_ALT_R = 0xFFEAL
+private const val XK_SUPER_L = 0xFFEBL
+private const val XK_SUPER_R = 0xFFECL
 private const val XK_F1 = 0xFFBEL
 private const val XK_F12 = 0xFFC9L
 

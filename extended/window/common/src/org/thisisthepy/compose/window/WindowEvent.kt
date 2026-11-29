@@ -201,6 +201,14 @@ data class WindowEvent(
          */
         const val ACCESSIBILITY_ACTION = 23
 
+        /**
+         * AppKit's `flagsChanged:`, as a macOS window hears it: a modifier key (`keyCode`, see
+         * [ModifierKeys]) went down or up, with the flags after it in `modifiers`. AppKit does
+         * not say which, so [AppKitModifierKeys] decides, and only its [KEY_DOWN] or [KEY_UP]
+         * leaves the window.
+         */
+        const val FLAGS_CHANGED = 24
+
         @Suppress("FunctionName")
         fun NativeViewFocusIn(id: Int): WindowEvent = WindowEvent(
             kind = NATIVE_VIEW_FOCUS_IN, x = 0f, y = 0f, buttons = 0, modifiers = 0,

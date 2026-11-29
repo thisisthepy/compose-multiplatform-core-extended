@@ -5,6 +5,9 @@
 
 package org.thisisthepy.compose.window.scene
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
@@ -12,6 +15,7 @@ import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerKeyboardModifiers
 import androidx.compose.ui.platform.PlatformArchitectureComponentsOwner
 import androidx.compose.ui.platform.PlatformContext
 import androidx.compose.ui.platform.PlatformTextInputMethodRequest
@@ -22,6 +26,9 @@ import androidx.navigationevent.NavigationEventDispatcher
 import androidx.navigationevent.NavigationEventDispatcherOwner
 import androidx.navigationevent.NavigationEventInput
 import org.thisisthepy.compose.window.DoubleClick
+import org.thisisthepy.compose.window.HeldModifiers
+import org.thisisthepy.compose.window.ModifierKeys
+import org.thisisthepy.compose.window.WindowEvent
 
 /**
  * The window a scene is in, as far as Compose needs to know.
@@ -33,10 +40,47 @@ import org.thisisthepy.compose.window.DoubleClick
 internal class SceneWindowInfo(
     private val size: () -> IntSize,
     private val focused: () -> Boolean = { true },
+    private val modifiers: () -> PointerKeyboardModifiers = { PointerKeyboardModifiers() },
 ) : WindowInfo {
     override val isWindowFocused: Boolean get() = focused()
     override val containerSize: IntSize get() = size()
+
+    /**
+     * The modifier keys held, from what the window heard ([SceneModifiers]), so a code editor
+     * with no focused field still sees Alt go down and up (fork #337). Without this it reads
+     * Compose's global, which only the AWT window sets.
+     */
+    override val keyboardModifiers: PointerKeyboardModifiers get() = modifiers()
 }
+
+/**
+ * The modifier keys a window's scene sees held, as snapshot state, so what reads
+ * `LocalWindowInfo.current.keyboardModifiers` recomposes when one changes. Every event the
+ * window hears passes through [heard]; losing the keyboard lets go of everything.
+ */
+internal class SceneModifiers {
+    private val held = HeldModifiers()
+    var value: PointerKeyboardModifiers by mutableStateOf(PointerKeyboardModifiers())
+        private set
+
+    fun heard(event: WindowEvent) {
+        val before = held.bits
+        if (held.heard(event) != before) value = pointerModifiersOf(held.bits)
+    }
+
+    fun clear() {
+        held.clear()
+        value = PointerKeyboardModifiers()
+    }
+}
+
+/** Compose's modifier state for the shared modifier bits. */
+internal fun pointerModifiersOf(bits: Int): PointerKeyboardModifiers = PointerKeyboardModifiers(
+    isShiftPressed = bits and ModifierKeys.SHIFT_BIT != 0,
+    isCtrlPressed = bits and ModifierKeys.CONTROL_BIT != 0,
+    isAltPressed = bits and ModifierKeys.OPTION_BIT != 0,
+    isMetaPressed = bits and ModifierKeys.COMMAND_BIT != 0,
+)
 
 /** Pointer or keyboard, which decides whether focus is drawn. */
 internal class SceneInputModeManager : InputModeManager {
@@ -105,10 +149,12 @@ internal class ScenePlatformContext(
     back: SceneBackInput = SceneBackInput(),
     /** Whether the host window currently holds keyboard focus. */
     focused: () -> Boolean = { true },
+    /** The modifier keys held, [SceneModifiers.value]. */
+    keyboardModifiers: () -> PointerKeyboardModifiers = { PointerKeyboardModifiers() },
 ) : PlatformContext {
     override val architectureComponentsOwner: PlatformArchitectureComponentsOwner = SceneArchitectureComponents(back)
     override val viewConfiguration: ViewConfiguration = SceneViewConfiguration(doubleClickMillis)
-    override val windowInfo: WindowInfo = SceneWindowInfo(size, focused)
+    override val windowInfo: WindowInfo = SceneWindowInfo(size, focused, keyboardModifiers)
     override val inputModeManager: InputModeManager = SceneInputModeManager()
 
     override suspend fun startInputMethod(request: PlatformTextInputMethodRequest): Nothing =

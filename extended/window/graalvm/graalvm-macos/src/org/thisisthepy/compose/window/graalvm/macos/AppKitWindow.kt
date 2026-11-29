@@ -251,6 +251,8 @@ class NativeWindow internal constructor(
 fun drainWindowEvents(): List<WindowEvent> {
     val record = StackValue.get<Pointer>(EVENT_STRUCT_BYTES)
     val events = ArrayList<WindowEvent>()
+    // A key remembered down while the window had the keyboard may be let go elsewhere.
+    if (windowFocused() == 0) modifierKeys.clear()
     // Everything about the record is read here. A word value may not leave the method it
     // was made in, so the text is copied out byte by byte rather than by handing the
     // pointer to something that knows how to read a string.
@@ -263,7 +265,7 @@ fun drainWindowEvents(): List<WindowEvent> {
             bytes[length] = byte
             length++
         }
-        events.add(
+        val event =
             WindowEvent(
                 kind = record.readInt(0),
                 x = record.readFloat(4),
@@ -274,11 +276,15 @@ fun drainWindowEvents(): List<WindowEvent> {
                 codePoint = record.readInt(24),
                 text = if (length == 0) "" else String(bytes, 0, length, Charsets.UTF_8),
                 timeMillis = record.readLong(TIME_OFFSET),
-            ),
-        )
+            )
+        // flagsChanged: becomes the press or release of its modifier key, as on Kotlin/Native.
+        modifierKeys.heard(event)?.let(events::add)
     }
     return events
 }
+
+/** Which modifier keys are down, for flagsChanged:; one keyboard, so one for the process. */
+private val modifierKeys = org.thisisthepy.compose.window.AppKitModifierKeys()
 
 /**
  * Hands the platform what the window would tell a reader who cannot see it.

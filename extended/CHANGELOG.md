@@ -7,6 +7,12 @@ adds: the window modules, the design systems, the skiko scripts and the packagin
 
 ### Window modules (`org.thisisthepy.compose.window`)
 
+- **Fix.** A modifier key pressed or let go alone reaches the scene, and
+  `LocalWindowInfo.current.keyboardModifiers` follows the keys held, with no pointer move and no
+  focused field (#337, compose-rust #1089). Both macOS windows turn `flagsChanged:` into the
+  key's press or release (`AppKitModifierKeys`, shared), the X11 windows number the modifier
+  keysyms, and the scene's window info reads what the window heard instead of Compose's global,
+  which only the AWT window set. Losing the keyboard lets go of every modifier.
 - **Fix.** The macOS Kotlin/Native full-size window hides its toolbar and clears the caption
   in full screen, removing the opaque band above the content. It restores the previous toolbar
   visibility and windowed caption when full screen ends or AppKit cannot enter it. (#323)

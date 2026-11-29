@@ -66,6 +66,10 @@ enum {
     // selector's name in the text. Which Compose key it becomes is decided on the other
     // side, in the same table the Kotlin/Native window uses.
     DXC_EVENT_EDIT_COMMAND = 16,
+    // A modifier key went down or up alone (flagsChanged:), with the flags after it; which
+    // of the two is decided on the other side, by the table the Kotlin/Native window uses
+    // (AppKitModifierKeys). Fork #337.
+    DXC_EVENT_FLAGS_CHANGED = 24,
 
     // An entry of the text edit menu the window put up on a right click was chosen. The
     // key_code field says which, as the id the menu was described with.
@@ -746,6 +750,8 @@ void dxc_native_set_cursor(int32_t shape) {
         record.x = (float)(-event.scrollingDeltaX / divisor);
         record.y = (float)(-event.scrollingDeltaY / divisor);
     }
+    // A flagsChanged: event has no characters; asking for them throws.
+    if (kind == DXC_EVENT_FLAGS_CHANGED) record.key_code = (int32_t)event.keyCode;
     if (kind == DXC_EVENT_KEY_DOWN || kind == DXC_EVENT_KEY_UP) {
         record.key_code = (int32_t)event.keyCode;
         NSString *typed = event.charactersIgnoringModifiers;
@@ -875,6 +881,11 @@ void dxc_native_set_cursor(int32_t shape) {
 - (void)keyUp:(NSEvent *)event {
     dxc_log_key(event, "up");
     [self dxcSend:DXC_EVENT_KEY_UP event:event];
+}
+
+- (void)flagsChanged:(NSEvent *)event {
+    [self dxcSend:DXC_EVENT_FLAGS_CHANGED event:event];
+    [super flagsChanged:event];
 }
 
 #pragma mark - Files dragged onto the window

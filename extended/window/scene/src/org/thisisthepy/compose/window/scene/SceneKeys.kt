@@ -3,6 +3,7 @@
 package org.thisisthepy.compose.window.scene
 
 import androidx.compose.ui.input.key.Key
+import org.thisisthepy.compose.window.ModifierKeys
 
 /**
  * The Compose key a platform key number means.
@@ -92,6 +93,15 @@ internal fun composeKey(platformKey: Int): Key = when (platformKey) {
     0x67 -> Key.F11
     0x6F -> Key.F12
     0x6E -> Key.Menu
+    // The modifiers on their own, which a window sends when one is pressed alone (fork #337).
+    ModifierKeys.SHIFT -> Key.ShiftLeft
+    ModifierKeys.RIGHT_SHIFT -> Key.ShiftRight
+    ModifierKeys.CONTROL -> Key.CtrlLeft
+    ModifierKeys.RIGHT_CONTROL -> Key.CtrlRight
+    ModifierKeys.OPTION -> Key.AltLeft
+    ModifierKeys.RIGHT_OPTION -> Key.AltRight
+    ModifierKeys.COMMAND -> Key.MetaLeft
+    ModifierKeys.RIGHT_COMMAND -> Key.MetaRight
     else -> Key.Unknown
 }
 
