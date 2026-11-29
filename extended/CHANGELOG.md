@@ -11,6 +11,13 @@ adds: the window modules, the design systems, the skiko scripts and the packagin
   in full screen, removing the opaque band above the content. It restores the previous toolbar
   visibility and windowed caption when full screen ends or AppKit cannot enter it. (#323)
 
+### Design systems (`org.thisisthepy.compose.designsystem`)
+
+- **New.** `ColorRole.HoverHighlight`, the see-through highlight behind a hovered or found range
+  in a code editor (compose-rust #1090). Each system's accent at Code-OSS's 15 % (light) and
+  25 % (dark); Fluent takes Code-OSS's own `editor.hoverHighlightBackground`. Liquid Glass
+  takes Cupertino's.
+
 ### Packaging templates (`extended/packaging`)
 
 - **Change.** The templates now hold what compose-rust's packagers ship, because those packagers

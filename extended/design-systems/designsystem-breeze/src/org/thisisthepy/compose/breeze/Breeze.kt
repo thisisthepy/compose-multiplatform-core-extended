@@ -126,6 +126,7 @@ class BreezeDesignSystem private constructor(
         ColorRole.DiffRemovedContainer -> Color(0xFFF5DEDE)
         ColorRole.DiffAddedEmphasis -> Color(0xFFB0CAE5)
         ColorRole.DiffRemovedEmphasis -> Color(0xFFEAB1B1)
+        ColorRole.HoverHighlight -> Color(0x263DAEE9)
     }
 
     private fun darkColor(role: ColorRole): Color = when (role) {
@@ -184,6 +185,7 @@ class BreezeDesignSystem private constructor(
         ColorRole.DiffRemovedContainer -> Color(0xFF492F30)
         ColorRole.DiffAddedEmphasis -> Color(0xFF22595A)
         ColorRole.DiffRemovedEmphasis -> Color(0xFF76403F)
+        ColorRole.HoverHighlight -> Color(0x403DAEE9)
     }
 
     /**

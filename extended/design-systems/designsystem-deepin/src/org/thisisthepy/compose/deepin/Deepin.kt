@@ -117,6 +117,7 @@ class DeepinDesignSystem private constructor(
         ColorRole.DiffRemovedContainer -> Color(0xFFEBD9D5)
         ColorRole.DiffAddedEmphasis -> Color(0xFFA9CBB0)
         ColorRole.DiffRemovedEmphasis -> Color(0xFFE1B4AB)
+        ColorRole.HoverHighlight -> Color(0x260081FF)
     }
 
     private fun darkColor(role: ColorRole): Color = when (role) {
@@ -172,6 +173,7 @@ class DeepinDesignSystem private constructor(
         ColorRole.DiffRemovedContainer -> Color(0xFF55403C)
         ColorRole.DiffAddedEmphasis -> Color(0xFF486746)
         ColorRole.DiffRemovedEmphasis -> Color(0xFF7F564E)
+        ColorRole.HoverHighlight -> Color(0x403BA2FF)
     }
 
     /**

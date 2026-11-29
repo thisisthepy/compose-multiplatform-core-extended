@@ -53,6 +53,11 @@ enum class ColorRole {
     DiffAdded, DiffRemoved, DiffModified,
     DiffAddedContainer, DiffRemovedContainer,
     DiffAddedEmphasis, DiffRemovedEmphasis,
+    // The highlight behind a hovered or found range in a code editor. Unlike a container it
+    // is see-through on purpose: it sits under text and a selection that must show through
+    // it. Each system's accent at Code-OSS's 15 % (light) and 25 % (dark); Fluent takes
+    // Code-OSS's own editor.hoverHighlightBackground.
+    HoverHighlight,
 }
 
 enum class TypeRole {

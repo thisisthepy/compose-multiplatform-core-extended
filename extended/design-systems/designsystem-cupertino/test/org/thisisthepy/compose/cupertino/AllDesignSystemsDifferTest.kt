@@ -436,6 +436,33 @@ class LayeringIsVisibleTest {
     }
 
     /**
+     * The highlight behind a hovered or found range (compose-rust #1090, ColorRole 46): each
+     * system's accent at Code-OSS's 15 % light and 25 % dark (Fluent: Code-OSS's own
+     * `editor.hoverHighlightBackground`), see-through so the text and the selection show.
+     * compose-rust's design_system_parity.rs compares the same ARGB values.
+     */
+    @Test
+    fun fr13_1_hover_highlight_is_each_systems_accent_seen_through() {
+        val expected = mapOf(
+            DesignSystemId.Material3 to (0x266750A4L to 0x40D0BCFFL),
+            DesignSystemId.Cupertino to (0x26007AFFL to 0x400A84FFL),
+            DesignSystemId.Fluent to (0x26ADD6FFL to 0x40264F78L),
+            DesignSystemId.Gnome to (0x263584E4L to 0x403584E4L),
+            DesignSystemId.Breeze to (0x263DAEE9L to 0x403DAEE9L),
+            DesignSystemId.Deepin to (0x260081FFL to 0x403BA2FFL),
+        )
+        assertEquals(ColorRole.DiffRemovedEmphasis.ordinal + 1, ColorRole.HoverHighlight.ordinal)
+        for (dark in listOf(false, true)) {
+            for ((_, system) in systems(dark)) {
+                val (light, night) = expected.getValue(system.id)
+                val color = system.color(ColorRole.HoverHighlight)
+                assertEquals(Color(if (dark) night else light), color, "${system.id} dark=$dark")
+                assertTrue(color.alpha < 0.5f, "${system.id} hides the text under its hover highlight")
+            }
+        }
+    }
+
+    /**
      * The divider is not drawn alike everywhere, a medium width does not get the same answer
      * everywhere, and every system stacks a compact place.
      */

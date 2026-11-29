@@ -11,6 +11,13 @@
   불투명한 띠를 없앱니다. 전체 화면을 종료하거나 AppKit이 전체 화면에 진입하지 못하면 도구 막대가 보이던 상태와
   창 모드의 캡션을 복원합니다. (#323)
 
+### 디자인 시스템 (`org.thisisthepy.compose.designsystem`)
+
+- **추가.** `ColorRole.HoverHighlight`: 코드 편집기에서 마우스를 올린 범위나 찾은 범위 뒤에 칠하는 비치는
+  강조색입니다 (compose-rust #1090). 각 시스템의 강조색을 Code-OSS 처럼 밝은 모드 15 %, 어두운 모드 25 %
+  로 씁니다. Fluent 는 Code-OSS 의 `editor.hoverHighlightBackground` 그대로이고, Liquid Glass 는
+  Cupertino 의 값을 씁니다.
+
 ### 패키징 템플릿 (`extended/packaging`)
 
 - **바뀐 것.** 템플릿이 compose-rust 패키저가 실제로 내보내는 것을 담습니다. 그 패키저들이 템플릿을
