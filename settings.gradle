@@ -1,33 +1,13 @@
 import groovy.transform.Field
 
 pluginManagement {
-    repositories {
-        /*
-        maven {
-            url = new File(buildscript.sourceFile.parent + "/../../prebuilts/androidx/external").getCanonicalFile()
-        }
-        maven {
-            url = new File(buildscript.sourceFile.parent + "/../../prebuilts/androidx/internal").getCanonicalFile()
-        }
-         */
-        if (true /* In JetBrains Fork */) {
-            mavenCentral {
-                // What Central does not have (buildSrc/repos.gradle, notOnMavenCentral, which
-                // is not applied yet here): a 429 from Central would end the lookup of
-                // com.android.settings before Google's Maven is asked (fork-train-18).
-                content {
-                    excludeGroupByRegex("androidx(\\..*)?")
-                    excludeGroupByRegex("com\\.android(\\..*)?")
-                    excludeModule("com.gradle", "develocity-gradle-plugin")
-                    excludeModule("com.gradle", "common-custom-user-data-gradle-plugin")
-                }
-            }
-            google()
-            maven {
-                url = "https://plugins.gradle.org/m2/"
-            }
-        }
-    }
+    // The plugins come from the repositories the build's dependencies come from
+    // (buildSrc/repos.gradle): COMPOSE_MAVEN_MIRROR before Maven Central, and what Central
+    // does not have never asked there. A list of its own went to Central directly and a 429
+    // ended the lookup (fork-train-18: com.android.settings; fork-train-23b: kotlin-serialization).
+    settings.ext.supportRootFolder = settings.settingsDir
+    apply(from: "buildSrc/repos.gradle")
+    settings.repos.addMavenRepositories(repositories)
     includeBuild("androidx-settings-plugins")
 }
 

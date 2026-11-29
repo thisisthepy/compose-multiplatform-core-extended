@@ -22,6 +22,8 @@ top_level_env() {
     awk '/^env:/ { inside = 1; next } inside && /^[^ #]/ { inside = 0 } inside { print }' "$1"
 }
 
+plugin_portal='https://plugins.gradle.org/m2'
+
 echo "ci mirror"
 checked=0
 for workflow in "$workflows"/*.yml; do
@@ -29,6 +31,12 @@ for workflow in "$workflows"/*.yml; do
     checked=$((checked + 1))
     if ! top_level_env "$workflow" | grep -qE '^  COMPOSE_MAVEN_MIRROR: *[^ ]'; then
         fail "$(basename "$workflow") runs the Gradle build and does not set COMPOSE_MAVEN_MIRROR in its top-level env"
+    # The Gradle Plugin Portal answers what it does not host with a redirect to Maven Central,
+    # so as a mirror it hands Central's 429 back and Gradle disables it, failing the build
+    # (fork-train-23). buildSrc/repos.gradle asks it for the one module it hosts that Google's
+    # copy of Central lacks, and nothing else.
+    elif top_level_env "$workflow" | grep -E '^  COMPOSE_MAVEN_MIRROR:' | grep -qF "$plugin_portal"; then
+        fail "$(basename "$workflow") names $plugin_portal in COMPOSE_MAVEN_MIRROR, which redirects to Maven Central"
     fi
 done
 [[ $checked -gt 0 ]] || fail "no workflow under $workflows runs the Gradle build"

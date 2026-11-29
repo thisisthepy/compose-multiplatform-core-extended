@@ -82,6 +82,21 @@ def addMavenRepositories(RepositoryHandler handler) {
         // it as well, which no init script reaches; METALAVA_REPO above is split on the path
         // separator and so cannot take a URL. What the mirror does not have falls through to
         // the repositories below.
+        // org.spdx's Gradle plugin, which Google's copy of Maven Central does not have: from the
+        // Gradle Plugin Portal, which hosts it, and from nowhere else, so a Central answering 429
+        // is never asked for it. Only this module: for anything it does not host, the Portal
+        // answers with a redirect to Central, which is no mirror (fork-train-23).
+        handler.exclusiveContent {
+            forRepository {
+                handler.maven {
+                    name = "GradlePluginPortalForSpdx"
+                    url = "https://plugins.gradle.org/m2"
+                }
+            }
+            filter {
+                includeModule("org.spdx", "spdx-gradle-plugin")
+            }
+        }
         def mavenMirror = System.getenv("COMPOSE_MAVEN_MIRROR")
         if (mavenMirror != null) {
             for (mirrorUrl in mavenMirror.split("[\\s,]+")) {
@@ -132,11 +147,12 @@ def addMavenRepositories(RepositoryHandler handler) {
 // and the Android tools are on Google's Maven only, and the Develocity plugins on the Gradle
 // plugin portal only. A 429 Too Many Requests from Central ends a resolution there, so the
 // repository that has the module is never asked (fork-train-18: androidx.annotation:annotation-js,
-// com.gradle:develocity-gradle-plugin, androidx.build.gradle.gcpbuildcache:gcpbuildcache).
-// settings.gradle's pluginManagement keeps the same list.
+// com.gradle:develocity-gradle-plugin, androidx.build.gradle.gcpbuildcache:gcpbuildcache; fork-train-23:
+// com.google.testing.platform:core-proto, Google's Maven only).
 ext.repos.notOnMavenCentral = { content ->
     content.excludeGroupByRegex("androidx(\\..*)?")
     content.excludeGroupByRegex("com\\.android(\\..*)?")
+    content.excludeGroup("com.google.testing.platform")
     content.excludeModule("com.gradle", "develocity-gradle-plugin")
     content.excludeModule("com.gradle", "common-custom-user-data-gradle-plugin")
 }
