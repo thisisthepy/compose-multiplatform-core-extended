@@ -76,7 +76,22 @@ def macos_cells(workflows=WORKFLOWS):
     return cells
 
 
+# Jobs that end at a limit of their own rather than GitHub's six hours, with the slowest pass
+# seen: a hung run would otherwise hold a macOS runner, which are short, for six hours.
+# check-public-api: 70 and 101 minutes in passing runs (fork-train-23b, fork-train-24).
+TIMEOUTS = {
+    ("check-public-api.yml", "check-public-api"): 101,
+}
+
+
 class MacosRunnersTest(unittest.TestCase):
+    def test_long_jobs_have_a_timeout_above_their_slowest_pass(self):
+        for (workflow, job), slowest in TIMEOUTS.items():
+            with open(os.path.join(WORKFLOWS, workflow)) as f:
+                limit = (yaml.safe_load(f)["jobs"][job]).get("timeout-minutes")
+            self.assertIsNotNone(limit, f"{workflow}:{job} has no timeout-minutes")
+            self.assertGreater(limit, slowest * 1.3, f"{workflow}:{job}: {limit} min leaves no room over {slowest}")
+
     def test_compile_only_jobs_run_on_intel(self):
         found = {(f, j, p): label for f, j, p, label in macos_cells()}
         for cell in sorted(COMPILE_ONLY, key=str):
