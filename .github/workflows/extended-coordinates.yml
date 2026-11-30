@@ -55,6 +55,9 @@ jobs:
       - name: The Maven mirror in buildSrc/repos.gradle
         run: extended/compose/tests/maven-mirror.test.sh
 
+      - name: No workflow pipes nm into grep -q
+        run: extended/compose/tests/workflow-pipes.test.sh
+
       - name: Every workflow running the Gradle build names the Maven mirror
         run: extended/compose/tests/ci-mirror.test.sh
 

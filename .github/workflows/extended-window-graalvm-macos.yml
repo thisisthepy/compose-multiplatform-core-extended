@@ -85,8 +85,10 @@ jobs:
         # function its reachable code names. These are the X11 calls it reaches; macOS binds
         # lazily, so one missing here is a crash at its first call rather than a link error.
         run: |
+          # nm read once (extended/compose/tests/workflow-pipes.test.sh).
+          symbols="$(nm build/native/libappkit_window.a)"
           for name in wake window_origin window_focused ime_reset resize_serial window_server_size debug_resize double_click_millis; do
-            nm build/native/libappkit_window.a | grep -q " T _dxc_native_$name\$" || {
+            grep -q " T _dxc_native_$name\$" <<< "$symbols" || {
               echo "appkit_window.m defines no dxc_native_$name" >&2
               exit 1
             }
