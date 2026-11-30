@@ -78,6 +78,10 @@ $two_list"
 # end the lookup before Google is asked (fork-train-23: core-proto).
 grep -qF 'excludeGroup("com.google.testing.platform")' "$root/buildSrc/repos.gradle" ||
     fail "com.google.testing.platform is asked of Central"
+# Kotlin's Node.js for the Wasm and JS tests comes from its nodejs.org download repository; asked
+# of Central first, a 429 ended the lookup (fork-train-24, Compose Web Chrome Tests).
+grep -qF 'excludeGroup("org.nodejs")' "$root/buildSrc/repos.gradle" ||
+    fail "org.nodejs is asked of Central"
 # The plugin lookup takes the same repositories, the mirror among them, and has no list of its
 # own: one that names Central goes there directly (fork-train-23b: kotlin-serialization, 429).
 plugin_management() { # settings.gradle's pluginManagement block

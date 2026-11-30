@@ -148,11 +148,13 @@ def addMavenRepositories(RepositoryHandler handler) {
 // plugin portal only. A 429 Too Many Requests from Central ends a resolution there, so the
 // repository that has the module is never asked (fork-train-18: androidx.annotation:annotation-js,
 // com.gradle:develocity-gradle-plugin, androidx.build.gradle.gcpbuildcache:gcpbuildcache; fork-train-23:
-// com.google.testing.platform:core-proto, Google's Maven only).
+// com.google.testing.platform:core-proto, Google's Maven only; org.nodejs:node, which Kotlin's
+// Node.js setup takes from its nodejs.org download repository).
 ext.repos.notOnMavenCentral = { content ->
     content.excludeGroupByRegex("androidx(\\..*)?")
     content.excludeGroupByRegex("com\\.android(\\..*)?")
     content.excludeGroup("com.google.testing.platform")
+    content.excludeGroup("org.nodejs")
     content.excludeModule("com.gradle", "develocity-gradle-plugin")
     content.excludeModule("com.gradle", "common-custom-user-data-gradle-plugin")
 }
