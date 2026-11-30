@@ -282,10 +282,13 @@ internal class UIKitInstrumentedTest(
     }
 
     /**
-     * Waits until the window has rotated to an orientation [mask] allows, its bounds included,
-     * and the layout that follows is done (JetBrains #3407, #3601, ported). The device may not
-     * support the orientation (portrait upside down on iPhones with Face ID), so it stops
-     * waiting for the rotation after [InterfaceOrientationChangeDuration].
+     * Waits until the window has rotated to an orientation [mask] allows and the layout that
+     * follows is done (JetBrains #3407, #3601, ported). A rotation waits its whole transition,
+     * [InterfaceOrientationChangeDuration], as upstream's `rotateTo` does: the interface
+     * orientation and the bounds change before UIKit updates the safe area, so the display
+     * cutout read as soon as they matched was still the portrait one (fork-train-24, iPhone 16,
+     * the cutout rulers in landscape left). The device may not support the orientation (portrait
+     * upside down on iPhones with Face ID), and the wait ends with the transition either way.
      */
     private fun waitForInterfaceOrientation(mask: UIInterfaceOrientationMask) {
         val window = checkNotNull(appDelegate.window)
@@ -297,9 +300,8 @@ internal class UIKitInstrumentedTest(
             val landscape = window.bounds.useContents { size.width > size.height }
             return applied && landscape == wantsLandscape
         }
-        val endTime = TimeSource.Monotonic.markNow() + InterfaceOrientationChangeDuration
-        while (!isOrientationApplied() && TimeSource.Monotonic.markNow() < endTime) {
-            delay(5)
+        if (!isOrientationApplied()) {
+            delay(InterfaceOrientationChangeDuration.inWholeMilliseconds)
         }
         waitForIdle()
     }
