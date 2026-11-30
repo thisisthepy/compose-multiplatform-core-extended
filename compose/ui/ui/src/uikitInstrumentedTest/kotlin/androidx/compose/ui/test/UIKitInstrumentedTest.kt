@@ -287,8 +287,9 @@ internal class UIKitInstrumentedTest(
      * [InterfaceOrientationChangeDuration], as upstream's `rotateTo` does: the interface
      * orientation and the bounds change before UIKit updates the safe area, so the display
      * cutout read as soon as they matched was still the portrait one (fork-train-24, iPhone 16,
-     * the cutout rulers in landscape left). The device may not support the orientation (portrait
-     * upside down on iPhones with Face ID), and the wait ends with the transition either way.
+     * the cutout rulers in landscape left), and then waits for the safe area of the orientation.
+     * The device may not support the orientation (portrait upside down on iPhones with Face ID),
+     * and the wait ends with the transition either way.
      */
     private fun waitForInterfaceOrientation(mask: UIInterfaceOrientationMask) {
         val window = checkNotNull(appDelegate.window)
@@ -300,8 +301,20 @@ internal class UIKitInstrumentedTest(
             val landscape = window.bounds.useContents { size.width > size.height }
             return applied && landscape == wantsLandscape
         }
+        // The safe area is the orientation's: landscape keeps the cutout at a side, portrait at the
+        // top. UIKit updates it after the rotation, at no fixed time, and the display cutout
+        // insets are read from it (fork-train-24, iPhone 16: the cutout still empty in landscape
+        // left after the whole transition). A device without a cutout never gets there, so the
+        // wait ends after another InterfaceOrientationChangeDuration.
+        fun isSafeAreaApplied(): Boolean = window.safeAreaInsets.useContents {
+            if (wantsLandscape) top == 0.0 && (left > 0.0 || right > 0.0) else left == 0.0 && right == 0.0
+        }
         if (!isOrientationApplied()) {
             delay(InterfaceOrientationChangeDuration.inWholeMilliseconds)
+            val endTime = TimeSource.Monotonic.markNow() + InterfaceOrientationChangeDuration
+            while (!isSafeAreaApplied() && TimeSource.Monotonic.markNow() < endTime) {
+                delay(5)
+            }
         }
         waitForIdle()
     }
