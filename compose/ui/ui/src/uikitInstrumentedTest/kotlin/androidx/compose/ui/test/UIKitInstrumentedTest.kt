@@ -281,9 +281,10 @@ internal class UIKitInstrumentedTest(
         appDelegate.setUpWindow(rootViewController)
         waitForIdle()
 
-        if (appDelegate.requestInterfaceOrientationChangeIfNeeded(interfaceOrientation)) {
-            waitForInterfaceOrientation(interfaceOrientation)
-        }
+        waitForInterfaceOrientation(
+            interfaceOrientation,
+            rotating = appDelegate.requestInterfaceOrientationChangeIfNeeded(interfaceOrientation)
+        )
     }
 
     /**
@@ -295,8 +296,14 @@ internal class UIKitInstrumentedTest(
      * the cutout rulers in landscape left), and then waits for the safe area of the orientation.
      * The device may not support the orientation (portrait upside down on iPhones with Face ID),
      * and the wait ends with the transition either way.
+     *
+     * Without a rotation ([rotating] false: the window already had the orientation, as for the
+     * second pass of a test, in a ComposeHostingViewController after a ComposeHostingView) the
+     * new content still waits for the safe area: its root view gets the window's on a later
+     * layout pass, and the cutout rulers read before it were absent (fork-train-24 rebuild,
+     * 46378598261, iPhone 16, the cutout rulers in landscape left).
      */
-    private fun waitForInterfaceOrientation(mask: UIInterfaceOrientationMask) {
+    private fun waitForInterfaceOrientation(mask: UIInterfaceOrientationMask, rotating: Boolean) {
         val window = checkNotNull(appDelegate.window)
         val wantsLandscape = mask and (UIInterfaceOrientationMaskLandscapeLeft or UIInterfaceOrientationMaskLandscapeRight) != 0uL &&
             mask and (UIInterfaceOrientationMaskPortrait or UIInterfaceOrientationMaskPortraitUpsideDown) == 0uL
@@ -311,15 +318,18 @@ internal class UIKitInstrumentedTest(
         // insets are read from it (fork-train-24, iPhone 16: the cutout still empty in landscape
         // left after the whole transition). A device without a cutout never gets there, so the
         // wait ends after another InterfaceOrientationChangeDuration.
-        fun isSafeAreaApplied(): Boolean = window.safeAreaInsets.useContents {
+        fun UIView.isSafeAreaApplied(): Boolean = safeAreaInsets.useContents {
             if (wantsLandscape) top == 0.0 && (left > 0.0 || right > 0.0) else left == 0.0 && right == 0.0
         }
-        if (!isOrientationApplied()) {
+        if (rotating && !isOrientationApplied()) {
             delay(InterfaceOrientationChangeDuration.inWholeMilliseconds)
-            val endTime = TimeSource.Monotonic.markNow() + InterfaceOrientationChangeDuration
-            while (!isSafeAreaApplied() && TimeSource.Monotonic.markNow() < endTime) {
-                delay(5)
-            }
+        }
+        val endTime = TimeSource.Monotonic.markNow() + InterfaceOrientationChangeDuration
+        while (
+            !(window.isSafeAreaApplied() && viewController.view.isSafeAreaApplied()) &&
+            TimeSource.Monotonic.markNow() < endTime
+        ) {
+            delay(5)
         }
         waitForIdle()
     }
