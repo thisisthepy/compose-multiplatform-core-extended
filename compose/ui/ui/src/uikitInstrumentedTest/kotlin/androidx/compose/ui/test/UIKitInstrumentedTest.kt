@@ -55,7 +55,11 @@ import kotlin.time.TimeSource
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.useContents
 import kotlinx.coroutines.Dispatchers
+import org.jetbrains.skiko.OS
+import org.jetbrains.skiko.OSVersion
+import org.jetbrains.skiko.available
 import platform.CoreGraphics.CGSizeMake
+import platform.Foundation.NSSelectorFromString
 import platform.Foundation.NSDate
 import platform.Foundation.NSRunLoop
 import platform.Foundation.dateWithTimeIntervalSinceNow
@@ -83,6 +87,7 @@ import platform.UIKit.UITextInputProtocol
 import platform.UIKit.UITouch
 import platform.UIKit.UIView
 import platform.UIKit.UIViewController
+import platform.UIKit.UIWindowSceneGeometryPreferencesIOS
 import platform.UIKit.UIWindow
 import platform.UIKit.UIWindowScene
 import platform.UIKit.attemptRotationToDeviceOrientation
@@ -563,7 +568,22 @@ internal class MockAppDelegate: NSObject(), UIApplicationDelegateProtocol {
 
         if (requestedInterfaceOrientationMask != currentInterfaceOrientationMask) {
             supportedInterfaceOrientations = requestedInterfaceOrientationMask
-            UIViewController.attemptRotationToDeviceOrientation()
+            val scene = window?.windowScene
+            if (scene != null && available(OS.Ios to OSVersion(major = 16))) {
+                // From iOS 16 the scene is asked for the geometry, as upstream's
+                // CMPUIWindowSceneUtils.requestOrientationChangeForWindow does: the older
+                // attemptRotationToDeviceOrientation did not always rotate, and a test then read
+                // a portrait safe area in landscape (fork-train-24, the cutout rulers).
+                // setNeedsUpdateOfSupportedInterfaceOrientations is not in Kotlin/Native's UIKit;
+                // upstream sends it from Objective-C.
+                val update = NSSelectorFromString("setNeedsUpdateOfSupportedInterfaceOrientations")
+                window?.rootViewController?.takeIf { it.respondsToSelector(update) }?.performSelector(update)
+                scene.requestGeometryUpdateWithPreferences(
+                    UIWindowSceneGeometryPreferencesIOS(requestedInterfaceOrientationMask)
+                ) { error -> println("Failed to update interface orientation: ${error?.localizedDescription}") }
+            } else {
+                UIViewController.attemptRotationToDeviceOrientation()
+            }
             return true
         }
 
