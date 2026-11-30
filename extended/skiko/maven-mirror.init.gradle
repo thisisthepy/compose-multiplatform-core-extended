@@ -15,18 +15,22 @@ def mirrorUrl = (System.getenv("COMPOSE_MAVEN_MIRROR") ?: "").split("[\\s,]+").f
 if (mirrorUrl == null) return
 
 def centralHosts = ["repo.maven.apache.org", "repo1.maven.org"] as Set
-def fallbackName = "MavenCentralAfterMirror"
+// The Centrals added back after the mirror, known by identity: by name they are not, since
+// Gradle renames a second repository of the same name, and a renamed one was taken for a
+// Central to mirror and added another, without end (compose-rust train-25b, StackOverflowError).
+def fallbacks = Collections.newSetFromMap(new IdentityHashMap<Object, Boolean>())
 
 def mirrorCentral = { RepositoryHandler handler ->
     handler.withType(MavenArtifactRepository).all { repository ->
-        if (repository.name == fallbackName) return
+        if (repository in fallbacks) return
         def asked = repository.url
         if (asked == null || !(asked.host in centralHosts)) return
         def centralUrl = asked.toString()
         repository.url = mirrorUrl
         // In this closure a local named url would shadow the repository's property.
         handler.maven { fallback ->
-            fallback.name = fallbackName
+            fallbacks.add(fallback)
+            fallback.name = "MavenCentralAfterMirror"
             fallback.url = centralUrl
         }
     }
