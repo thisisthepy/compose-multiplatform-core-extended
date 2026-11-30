@@ -57,6 +57,22 @@ variant="> Could not resolve org.jetbrains.skiko:skiko:0.144.6.
    > No matching variant of org.jetbrains.skiko:skiko:0.144.6 was found."
 [[ "$(runs_for variant "$variant")" == "1 1" ]] || fail "a missing variant is run again"
 
+# The Kotlin CLI wrapper's own downloads (extended/window/kotlin, preseed_amper_jdk) retry on
+# their own: Maven Central answers 429 to runners that share an address (compose-rust's K/N
+# Linux job), and plain curl -f gives up on the first one.
+wrapper="$compose/../window/kotlin"
+if [[ ! -f "$wrapper" ]]; then
+    fail "no extended/window/kotlin: the checkout leaves it out"
+else
+    while IFS= read -r line; do
+        for flag in "--retry 5" "--retry-delay 60" "--retry-all-errors"; do
+            [[ "$line" == *"$flag"* ]] || fail "a download in extended/window/kotlin has no $flag: $line"
+        done
+    done < <(sed -n '/^preseed_amper_jdk() {/,/^}/p' "$wrapper" | grep -E '^\s*curl ')
+    [[ "$(sed -n '/^preseed_amper_jdk() {/,/^}/p' "$wrapper" | grep -cE '^\s*curl ')" -eq 2 ]] ||
+        fail "preseed_amper_jdk no longer has its two downloads"
+fi
+
 if [[ $failures -gt 0 ]]; then
     echo "$failures failed" >&2
     exit 1
