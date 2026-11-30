@@ -65,8 +65,10 @@ jobs:
       - name: The macOS window's calls the image carries resolve here too
         working-directory: extended/window/graalvm/graalvm-linux
         run: |
+          # nm read once (extended/compose/tests/workflow-pipes.test.sh).
+          symbols="$(nm build/x11_window.o)"
           for name in window_title_bar window_chrome set_accessibility accessibility_active take_accessibility_argument accessibility_snapshot ax_api_probe popup_menu popup_menu_close; do
-            nm build/x11_window.o | grep -q " T dxc_native_$name\$" || {
+            grep -q " T dxc_native_$name\$" <<< "$symbols" || {
               echo "x11_window.c defines no dxc_native_$name" >&2
               exit 1
             }
