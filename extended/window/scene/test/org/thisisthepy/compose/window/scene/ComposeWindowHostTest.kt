@@ -94,6 +94,12 @@ internal class FakePlatform : WindowPlatform {
     override fun setAccessibility(elements: List<AccessibleElement>) {
         pushed += elements
     }
+    /** Every update the scene sent: the elements that changed or arrived, and the ids that went away. */
+    val deltas = ArrayList<Pair<List<AccessibleElement>, List<Int>>>()
+    override fun updateAccessibility(changed: List<AccessibleElement>, removed: List<Int>, all: List<AccessibleElement>) {
+        deltas += changed to removed
+        super.updateAccessibility(changed, removed, all)
+    }
     override fun startMove(): Boolean {
         moves++
         return true
