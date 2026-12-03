@@ -69,23 +69,6 @@ class LogicTest {
     }
 
     @Test
-    fun the_accessibility_tree_is_pushed_only_when_it_changed() {
-        var tree = listOf(AccessibleElement(ElementRole.BUTTON, 0f, 0f, 10f, 10f, "OK"))
-        val pushed = ArrayList<List<AccessibleElement>>()
-        val cache = AccessibilityCache({ tree }, { pushed.add(it) })
-        assertFalse(cache.pushIfChanged(), "nothing was noted")
-        cache.noteChanged()
-        assertTrue(cache.pushIfChanged())
-        assertEquals(1, pushed.size)
-        cache.noteChanged()
-        assertFalse(cache.pushIfChanged(), "the same tree costs no crossing")
-        tree = tree.map { it.copy(x = 5f) }
-        assertTrue(cache.pushIfChanged(afterDrawing = true), "a control that moved is read again after a frame")
-        assertEquals(2, pushed.size)
-        assertEquals(tree, cache.current)
-    }
-
-    @Test
     fun the_edit_menu_offers_only_what_the_field_can_do() {
         assertEquals(emptyList(), editMenuItems(false, false, false, false))
         val full = editMenuItems(true, true, true, true)

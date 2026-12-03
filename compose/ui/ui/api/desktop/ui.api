@@ -4335,6 +4335,10 @@ public final class androidx/compose/ui/semantics/SemanticsOwnerKt {
 	public static synthetic fun getAllSemanticsNodes$default (Landroidx/compose/ui/semantics/SemanticsOwner;ZZILjava/lang/Object;)Ljava/util/List;
 }
 
+public final class androidx/compose/ui/semantics/SemanticsOwner_skikoKt {
+	public static final fun forEachSemanticsNodeMovedBy (Landroidx/compose/ui/semantics/SemanticsOwner;ILkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)V
+}
+
 public final class androidx/compose/ui/semantics/SemanticsProperties {
 	public static final field $stable I
 	public static final field INSTANCE Landroidx/compose/ui/semantics/SemanticsProperties;

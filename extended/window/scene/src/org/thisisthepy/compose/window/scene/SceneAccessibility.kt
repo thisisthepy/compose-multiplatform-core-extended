@@ -9,6 +9,7 @@ import androidx.compose.ui.semantics.SemanticsConfiguration
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsOwner
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.forEachSemanticsNodeMovedBy
 import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.state.ToggleableState
@@ -19,58 +20,92 @@ import org.thisisthepy.compose.window.AccessibleState
 import org.thisisthepy.compose.window.ElementRole
 
 /**
- * The scene's semantics, flattened into what a reader is told about each control.
+ * The scene's semantics, flattened into what a reader is told about each control, and kept up
+ * to date from what changed (docs/accessibility-deltas.md).
  *
  * The scene reports changes to one listener; this is that listener, and it remembers every
  * owner it hears of in every callback, because the first it hears of is not always an
  * "appended" one. It describes nothing itself when told: bounds read inside a callback are
- * empty, so a change only marks the tree as changed, and [describe] runs after the next frame,
- * when everything is placed. [others] hear every change too, for a platform that keeps a tree
- * of its own as well (an AT-SPI server beside the AX elements).
+ * empty, so a change is only noted, and [update] works it out after the next frame, when
+ * everything is placed. A semantics change describes that owner's tree again; a layout change
+ * describes only the semantics nodes under the layout node that changed; nothing else describes
+ * anything. [others] hear every change too, for a platform that keeps a tree of its own as well
+ * (an AT-SPI server beside the AX elements).
  */
 class SceneSemantics(
     private vararg val others: PlatformContext.SemanticsOwnerListener,
 ) : PlatformContext.SemanticsOwnerListener {
-    private val owners = LinkedHashSet<SemanticsOwner>()
+    private val trees = LinkedHashMap<SemanticsOwner, OwnerTree>()
+    /** Trees of owners that went away, whose elements the platform has not yet been told are gone. */
+    private val gone = ArrayList<OwnerTree>()
 
-    /** Set when the tree changed since it was last described. */
-    var changed = false
-        private set
+    /** The id of every node described, while a test is counting; null otherwise. */
+    internal var describedLog: MutableList<Int>? = null
+
+    /** Whether anything a reader is told can have changed since the last [update]. */
+    val changed: Boolean get() = gone.isNotEmpty() || trees.values.any { it.stale || it.moved.isNotEmpty() }
 
     override fun onSemanticsOwnerAppended(semanticsOwner: SemanticsOwner) {
-        owners += semanticsOwner
-        changed = true
+        tree(semanticsOwner).stale = true
         for (other in others) other.onSemanticsOwnerAppended(semanticsOwner)
     }
 
     override fun onSemanticsOwnerRemoved(semanticsOwner: SemanticsOwner) {
-        owners -= semanticsOwner
-        changed = true
+        trees.remove(semanticsOwner)?.let { gone += it }
         for (other in others) other.onSemanticsOwnerRemoved(semanticsOwner)
     }
 
     override fun onSemanticsChange(semanticsOwner: SemanticsOwner) {
-        owners += semanticsOwner
-        changed = true
+        tree(semanticsOwner).stale = true
         for (other in others) other.onSemanticsChange(semanticsOwner)
     }
 
     override fun onLayoutChange(semanticsOwner: SemanticsOwner, semanticsNodeId: Int) {
-        owners += semanticsOwner
-        changed = true
+        tree(semanticsOwner).moved += semanticsNodeId
         for (other in others) other.onLayoutChange(semanticsOwner, semanticsNodeId)
     }
 
-    /** Every control a reader is told about, in window points ([density] pixels to a point). */
+    private fun tree(owner: SemanticsOwner): OwnerTree = trees.getOrPut(owner) { OwnerTree(owner) }
+
+    /**
+     * Describes every tree again at the next [update], as when a reader starts listening: what
+     * changed while nobody listened was not followed. The platform still gets only what differs
+     * from what it was last given.
+     */
+    fun resync() {
+        for (tree in trees.values) tree.stale = true
+    }
+
+    /**
+     * What changed since the last update, worked out from what the scene reported, or null when
+     * nothing a reader is told changed. Called after a frame, when everything is placed;
+     * [density] is pixels to a window point.
+     */
+    fun update(density: Float): AccessibilityUpdate? {
+        val changed = ArrayList<AccessibleElement>()
+        val removed = ArrayList<Int>()
+        for (tree in gone) tree.forEachElement { removed += it.id }
+        gone.clear()
+        for (tree in trees.values) tree.update(density, changed, removed)
+        if (changed.isEmpty() && removed.isEmpty()) return null
+        val all = ArrayList<AccessibleElement>()
+        for (tree in trees.values) tree.forEachElement { all += it }
+        return AccessibilityUpdate(changed, removed, all)
+    }
+
+    /** Every control a reader is told about, described from scratch; [update] keeps nothing of it. */
     fun describe(density: Float): List<AccessibleElement> {
-        changed = false
         val found = ArrayList<AccessibleElement>()
-        for (owner in owners) describeTree(owner.rootSemanticsNode, -1, density, found)
+        for (owner in trees.keys) {
+            walk(owner.rootSemanticsNode, -1) { node, parentId ->
+                node.describe(parentId, density)?.also { found += it }
+            }
+        }
         return found
     }
 
     /** Whether a menu is open: a popup that is not a dialog and holds something to click. */
-    fun menuOpen(): Boolean = owners.any { owner ->
+    fun menuOpen(): Boolean = trees.keys.any { owner ->
         owner.getAllSemanticsNodes(mergingEnabled = true).any { it.isMenu() }
     }
 
@@ -80,22 +115,111 @@ class SceneSemantics(
      * control offered it.
      */
     fun perform(id: Int, action: Int, argument: String?): Boolean {
-        val node = owners.firstNotNullOfOrNull { owner ->
+        val node = trees.keys.firstNotNullOfOrNull { owner ->
             owner.getAllSemanticsNodes(mergingEnabled = true).firstOrNull { it.id == id }
         } ?: return false
         return node.config.perform(action, argument, node.size.height.toFloat(), node.size.width.toFloat())
     }
+
+    /** One node as last described: the node, the id its element hangs from, and the element. */
+    private class Kept(val node: SemanticsNode, val parentId: Int, val element: AccessibleElement?)
+
+    /** One owner's tree, as last described, and what the scene said changed in it since. */
+    private inner class OwnerTree(private val owner: SemanticsOwner) {
+        /** Every node of the tree by id, in the tree's order, scaffolding included. */
+        private var kept = LinkedHashMap<Int, Kept>()
+        /** Set when its semantics changed: the whole tree is described again. */
+        var stale = true
+        /** Layout nodes whose size, place or layer changed since the last update. */
+        val moved = HashSet<Int>()
+
+        fun forEachElement(block: (AccessibleElement) -> Unit) {
+            for (k in kept.values) k.element?.let(block)
+        }
+
+        fun update(density: Float, changed: MutableList<AccessibleElement>, removed: MutableList<Int>) {
+            if (stale) {
+                describeAll(density, changed, removed)
+                return
+            }
+            if (moved.isEmpty()) return
+            val roots = LinkedHashSet<Int>()
+            for (id in moved) owner.forEachSemanticsNodeMovedBy(id, kept::containsKey) { roots += it }
+            moved.clear()
+            val done = HashSet<Int>()
+            for (root in roots) {
+                if (root in done) continue
+                val from = kept.getValue(root)
+                // A layout change moves nodes; it neither adds nor removes any, which a semantics
+                // change reports. A node that is not in the tree as kept means one came without
+                // that report, and the tree is described again whole.
+                var lost = false
+                walk(from.node, from.parentId) { node, parentId ->
+                    if (node.id !in kept) {
+                        lost = true
+                        null
+                    } else {
+                        done += node.id
+                        redescribe(node, parentId, density, changed)
+                    }
+                }
+                if (lost) {
+                    describeAll(density, changed, removed)
+                    return
+                }
+            }
+        }
+
+        private fun redescribe(node: SemanticsNode, parentId: Int, density: Float, changed: MutableList<AccessibleElement>): AccessibleElement? {
+            describedLog?.add(node.id)
+            val element = node.describe(parentId, density)
+            val before = kept[node.id]?.element
+            kept[node.id] = Kept(node, parentId, element)
+            if (element != null && element != before) changed += element
+            return element
+        }
+
+        private fun describeAll(density: Float, changed: MutableList<AccessibleElement>, removed: MutableList<Int>) {
+            val before = kept
+            kept = LinkedHashMap(before.size)
+            walk(owner.rootSemanticsNode, -1) { node, parentId ->
+                describedLog?.add(node.id)
+                val element = node.describe(parentId, density)
+                kept[node.id] = Kept(node, parentId, element)
+                if (element != null && element != before[node.id]?.element) changed += element
+                element
+            }
+            for ((id, k) in before) if (k.element != null && kept[id]?.element == null) removed += id
+            stale = false
+            moved.clear()
+        }
+    }
 }
 
 /**
- * Walks [node] and its children. A node with nothing to tell a reader is scaffolding: it is left
- * out, and its children are attached to the nearest ancestor that was kept, [parentId].
+ * What changed in what a reader is told: [changed] the elements that are new or differ, in the
+ * tree's order; [removed] the ids of those that went away; [all] the whole list after it.
  */
-private fun describeTree(node: SemanticsNode, parentId: Int, density: Float, into: MutableList<AccessibleElement>) {
-    val element = node.describe(parentId, density)
-    if (element != null) into += element
-    val childParent = element?.id ?: parentId
-    for (child in node.children) describeTree(child, childParent, density, into)
+class AccessibilityUpdate(
+    val changed: List<AccessibleElement>,
+    val removed: List<Int>,
+    val all: List<AccessibleElement>,
+)
+
+/**
+ * Walks [node] and its children in the tree's order, handing each to [visit] with the id its
+ * element hangs from. A node [visit] gives no element for is scaffolding: its children hang
+ * from the nearest ancestor that has one, starting at [parentId].
+ */
+private inline fun walk(node: SemanticsNode, parentId: Int, visit: (SemanticsNode, Int) -> AccessibleElement?) {
+    val pending = ArrayList<Pair<SemanticsNode, Int>>()
+    pending += node to parentId
+    while (pending.isNotEmpty()) {
+        val (at, hangsFrom) = pending.removeAt(pending.lastIndex)
+        val childParent = visit(at, hangsFrom)?.id ?: hangsFrom
+        val children = at.children
+        for (i in children.indices.reversed()) pending += children[i] to childParent
+    }
 }
 
 /**

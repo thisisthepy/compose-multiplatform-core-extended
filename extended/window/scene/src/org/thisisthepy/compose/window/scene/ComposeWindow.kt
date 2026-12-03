@@ -23,7 +23,7 @@ import org.thisisthepy.compose.window.FrameClock
 import org.thisisthepy.compose.window.FrameRequestCoalescer
 import org.thisisthepy.compose.window.FramePresentLog
 import org.thisisthepy.compose.window.ImeSession
-import org.thisisthepy.compose.window.AccessibilityCache
+import org.thisisthepy.compose.window.AccessibleElement
 import org.thisisthepy.compose.window.CaretRect
 import org.thisisthepy.compose.window.EventClock
 import org.thisisthepy.compose.window.SystemTheme
@@ -147,7 +147,6 @@ class ComposeWindowHost(
     // The menu Compose asked the platform to put up, where its menus are the system's.
     private val systemMenus = SystemMenus()
     // Described only while a reader is listening: it costs about a third of a frame.
-    private val accessibility = AccessibilityCache(describe = { semantics.describe(density) }, push = platform::setAccessibility)
     private var readerWasListening = false
     private var size = IntSize.Zero
     /** The operating system's text size, handed to Compose as `Density.fontScale`. */
@@ -417,7 +416,7 @@ class ComposeWindowHost(
             drew = frames?.draw() == true && drewLast
         }
         placeInputMethod()
-        describeForReaders(drew)
+        describeForReaders()
         showSystemMenu()
     }
 
@@ -527,12 +526,13 @@ class ComposeWindowHost(
     }
 
     /**
-     * Hands the platform what a reader is told, while a reader is listening. After a painted
-     * frame it is described again whether or not anything said it changed, because a control
-     * that moved sends no change; the cache's comparison makes an unchanged tree free. When a
-     * reader starts listening, the tree is pushed at once.
+     * Hands the platform what changed in what a reader is told, while a reader is listening.
+     * Only what the scene reported as changed is described again (docs/accessibility-deltas.md),
+     * so a frame that changed nothing a reader is told costs nothing. When a reader starts
+     * listening, every tree is described again, since what changed while nobody listened was
+     * not followed.
      */
-    fun describeForReaders(drew: Boolean = true) {
+    fun describeForReaders() {
         val listening = platform.accessibilityActive
         if (!listening) {
             readerWasListening = false
@@ -540,10 +540,21 @@ class ComposeWindowHost(
         }
         work.runPending()
         sceneMainWork.runPending()
-        val first = !readerWasListening
+        if (!readerWasListening) semantics.resync()
         readerWasListening = true
-        if (first || drew || semantics.changed) accessibility.pushIfChanged(afterDrawing = true)
+        if (!semantics.changed) return
+        val update = semantics.update(density) ?: return
+        platform.updateAccessibility(update.changed, update.removed, update.all)
     }
+
+    /** The ids of the nodes described since the last call; the first call starts counting. */
+    internal fun takeDescribedIds(): List<Int> {
+        val log = semantics.describedLog ?: ArrayList<Int>().also { semantics.describedLog = it }
+        return ArrayList(log).also { log.clear() }
+    }
+
+    /** Every control a reader is told about, described from scratch, as a full walk gives it. */
+    internal fun describeWhole(): List<AccessibleElement> = semantics.describe(density)
 
     /** Runs pending coroutines on the host's dispatchers. */
     fun runPendingWork() {

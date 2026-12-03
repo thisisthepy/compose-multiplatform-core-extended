@@ -64,9 +64,14 @@ class AppKitAccessibilityTree(
     var all: List<AxElement> = emptyList()
         private set
 
+    /** How many times the reader was given a new list, for the tests that hold it to the scene's changes. */
+    var updates = 0L
+        private set
+
     /** Replaces what the reader is given with [elements]. */
     fun update(elements: List<AccessibleElement>) {
         val host = view.get() ?: return
+        updates++
         val parents = macosAxParents(elements)
         val nodes = ArrayList<AxElement>(elements.size)
         val seen = HashSet<Int>(elements.size)

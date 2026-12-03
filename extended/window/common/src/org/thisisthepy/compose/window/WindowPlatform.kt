@@ -177,11 +177,22 @@ interface WindowPlatform {
 
     /**
      * What the window tells a reader who cannot see it: the scene's semantics, flattened, in
-     * window points. Pushed by the scene whenever it changes (see [AccessibilityCache]); the
-     * platform answers the system's questions from the last list it was given. The default
-     * keeps nothing, for a platform with no accessibility bridge yet.
+     * window points, the whole list. The platform answers the system's questions from the last
+     * list it was given. The scene sends changes through [updateAccessibility], whose default
+     * calls this. The default keeps nothing, for a platform with no accessibility bridge yet.
      */
     fun setAccessibility(elements: List<AccessibleElement>) {}
+
+    /**
+     * What changed in what a reader is told, sent by the scene after a frame in which something
+     * did (docs/accessibility-deltas.md): [changed] holds the elements that are new or differ, in
+     * the tree's order, [removed] the ids of those that went away, and [all] the whole list after
+     * the change. The default hands [all] to [setAccessibility], for a platform that takes whole
+     * lists; one that can update its tree element by element overrides this.
+     */
+    fun updateAccessibility(changed: List<AccessibleElement>, removed: List<Int>, all: List<AccessibleElement>) {
+        setAccessibility(all)
+    }
 
     /**
      * Whether a reader is listening: a screen reader or another accessibility client has asked
