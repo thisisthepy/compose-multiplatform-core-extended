@@ -120,7 +120,12 @@ data class WebViewConfig(
     val devTools: Boolean = false,                 // inspector, off in release builds
     val userAgentSuffix: String? = null,
     val runtimeDirectory: String? = null,          // Windows: a Fixed Version runtime; null = installed
+    val allowedOrigins: Set<String>? = null,       // who talks to the host (§8.1); null = own origins
+    val folder: WebViewFolder? = null,             // a local folder served at a custom origin (§8.2)
 )
+
+/** A local folder served at [origin], `scheme://host` of a custom scheme (§8.2). */
+data class WebViewFolder(val path: String, val origin: String)
 
 interface WebView {
     /** The view to attach with NativeViews.attach: NSView*, HWND or X window id. 0 until ready. */
@@ -368,7 +373,9 @@ The module `android-webview` (`org.thisisthepy.compose.window:android-webview`,
   every other system.
 - **androidx.webkit:** `addDocumentStartJavaScript` for the §6.6 script and the caller's scripts,
   `addWebMessageListener` for the bridge (it says which origin and whether the main frame sent a
-  message, which `addJavascriptInterface` cannot), and `ProfileStore` for a named profile. A
+  message, which `addJavascriptInterface` cannot; registered for every origin, as it also carries
+  Tab out and the title, and common applies the allowed origins, §8.1), and `ProfileStore` for a
+  named profile. A
   WebView without the first two is reported as unavailable, with the WebView's version.
 - **Resources:** custom schemes through `shouldInterceptRequest`, which runs on a WebView worker
   thread that waits for the answer; requests still waiting are cancelled when the main frame
@@ -422,8 +429,9 @@ not four. The script is `WebViewBridge.documentStartScript` in `common`; each ba
 the one function that hands a string to the host. It also reports Tab past the page's ends
 (§5) and focuses the page's first or last element for `focus(Next/Previous)`.
 
-Messages go both ways only for a page of the application's own origin (§8): a custom scheme, or
-the origin of a URL the application loaded (`url`, `baseUrl`, `loadUrl`, `loadHtml`'s base). HTML
+Messages go both ways only for a page of an allowed origin (§8.1): by default the application's
+own, a custom scheme (the folder's among them) or the origin of a URL the application loaded
+(`url`, `baseUrl`, `loadUrl`, `loadHtml`'s base); with `allowedOrigins`, exactly those. HTML
 loaded with no base URL is `about:blank` and has no bridge. Tab past the ends and the title are
 taken from any page's main frame, so focus can leave a page that is not the application's.
 
@@ -442,10 +450,71 @@ taken from any page's main frame, so focus can leave a page that is not the appl
 - **Navigation:** every main-frame navigation goes through `onNavigationStarting`. The widget's
   default allows only the configured origin and the custom schemes. New windows are denied by
   default (the caller may open them in the system browser).
-- **Local files:** no `file://` access unless the caller allows a directory explicitly.
-- **Bridge:** the bridge is installed only for the app's own origins: the custom schemes and the
-  configured URL's origin. Messages from other frames or origins are dropped.
+- **Local files:** no `file://` access. A local folder is served only when the caller names one,
+  at a custom origin (§8.2).
+- **Bridge:** messages go both ways only for an allowed origin (§8.1). Messages from other frames
+  or origins are dropped.
 - **DevTools:** off unless `devTools`, which release builds do not set.
+
+### 8.1 Allowed origins (#357)
+
+`WebViewConfig.allowedOrigins` names the origins whose pages talk to the host:
+
+- **An origin** is `scheme://host[:port]`, lower case, with no path, no trailing slash and no
+  default port (`https://ide.example`, `http://localhost:8080`, `app://probe`): what
+  `WebViewOrigins.originOf` gives for any URL of it. A custom scheme's origin is its scheme and
+  its host, as on WebKit and WebView2 (`app://probe/x` is of `app://probe`); on Android, where the
+  page sees the https form (§6.4), the backend turns the origin back before common sees it. A URL
+  with no host (`about:blank`, `data:`, `file:`) has no origin and is never allowed. An entry that
+  is not in this form fails `WebViewConfig`'s construction, so a typo is not a silent deny. There
+  are no wildcards.
+- **Null, the default:** the application's own origins: every custom scheme of `schemes` (and the
+  folder's, §8.2), and the origin of every URL the application loaded (`url`, `baseUrl`,
+  `loadUrl`, `loadHtml`'s base). A page the user navigated to from there is not one of them.
+- **A set:** exactly those origins, and nothing else, not even the custom schemes or the URLs the
+  application loads: a caller that names the list names all of it. An empty set lets no page talk
+  to the host.
+- **What it governs:** a message from a page of any other origin, or from a frame that is not the
+  main frame, is dropped and never reaches `onMessage`; `postMessage` sends nothing to such a
+  page. Tab past the page's ends and its title are not messages and still come from any page's
+  main frame (§6.6), so focus can always leave the view.
+- **Where:** one rule, in common (`WebViewOrigins`), for every system, over the page URL each
+  backend reports with a bridge message (`DXC_WEBVIEW_BRIDGE`'s `url`, Android's source origin).
+  No system's webview can drop a message by origin before its script posts it, but Android's
+  `addWebMessageListener`, whose listener also carries Tab out and the title from every page; so
+  Android registers it for every origin (`*`) and the rule is common's there too. The C contract
+  does not change.
+
+### 8.2 A local folder (#359)
+
+`WebViewConfig.folder` serves a folder of local files, `WebViewFolder(path, origin)`:
+
+- **Where it is served:** at `origin`, `scheme://host` of a custom scheme (`site://app`), never
+  as `file://` URLs. A `file://` page has an opaque origin, which neither the bridge nor
+  `allowedOrigins` can name, and every system treats it differently; a custom scheme is answered
+  the same way on all four (on Android at its https host, §6.4). The folder's scheme is registered
+  as a custom scheme, so it may not also be a key of `schemes`; `origin` takes `originOf`'s form,
+  with no path.
+- **What is served:** a GET of `origin` + `/a/b.html` answers the file `a/b.html` under `path`,
+  with a `Content-Type` from its extension (`application/octet-stream` for one not known) and its
+  bytes. A path that ends in `/` (the origin itself among them) serves that folder's `index.html`.
+- **The access rule:** only files under the folder. The URL's path is split at `/` and each part
+  percent-decoded; a part that is empty, `.` or `..`, or that holds `/`, `\`, `:` or a control
+  character after decoding, answers 404, so nothing above the folder, no alternate data stream
+  and no device name is reached. A path naming anything that is not a regular file (a folder, a
+  device, a pipe) or nothing answers 404: there is **no directory listing**. A query or fragment
+  is ignored. A method other than GET answers 405. A request for another host of the folder's
+  scheme answers 404. Symbolic links under the folder are followed: the folder is the
+  application's, as are the links in it.
+- **Allowed origins:** the folder serves its files whatever `allowedOrigins` says; whether its
+  pages talk to the host is §8.1's: by default they do (it is a custom scheme of the
+  application's), and with an explicit set only if `origin` is in it.
+- **Where:** the rule (which file, or 404) is common's `WebViewFolder.fileFor`, once for every
+  system. A backend only reads the file it is given, through the contract's
+  `dxc_webview_respond_file(view, id, status, headers, path)`: the file's bytes with `status` and
+  `headers`, or 404 with no body when `path` is not a regular file it can read; from any thread,
+  as `dxc_webview_respond`. The file is read whole by the calling thread. Android reads it in
+  Kotlin (`respondFile`).
 
 ## 9. Verification
 
@@ -456,6 +525,8 @@ with `libwebkit2gtk-4.1` installed), checking:
 - **JavaScript:** `evaluateJavaScript("1+1")` returns `2`.
 - **Messages:** a round trip each way through the shim.
 - **Custom scheme:** an `app://` request is answered by the handler.
+- **Allowed origins:** a message from a page whose origin is not allowed is not delivered (§8.1).
+- **Folder:** a file under the folder is served by path; a folder and a missing file are 404 (§8.2).
 - **Placement:**
   - a screenshot with the view placed at a frame, clipped by a scroll container, with a menu
     hole cut out;
@@ -467,8 +538,8 @@ with `libwebkit2gtk-4.1` installed), checking:
   CI runner always has the Evergreen runtime installed; Linux without the library).
 
 macOS: `apple-webview/test@macos/AppleWebViewMacosTest.kt` (load, JavaScript values as JSON,
-messages both ways, the bridge off for a foreign page, a custom scheme answered from another
-thread, a cancelled request, a denied navigation, focus and Tab out, destroy) and the placement
+messages both ways, the bridge off for a foreign page and for a page outside `allowedOrigins`, a
+local folder served with its 404s, a custom scheme answered from another thread, a cancelled request, a denied navigation, focus and Tab out, destroy) and the placement
 probe `a_web_view_is_placed_and_cut_by_a_hole_like_any_view` in `native/macos`'s
 `NativeViewSlotTest`. Shortcuts reach the window first through `performKeyEquivalent`, which the
 window already handles; their probe comes with the widget that routes them.
@@ -477,19 +548,20 @@ Windows: `windows-webview/c/test/win32_webview_probe.c` against the runtime on `
 and `windows-2025` (the runtime found; a missing runtime failing later, not inside `create`; a
 page from a base URL with its title and message; JSON values and a thrown error; the user agent
 suffix; the view placed where its host window is, by screen pixels; a custom scheme answered
-from another thread, once; a cancelled request; a denied navigation; destroy), and
+from another thread, once; a file answered by path and a folder answered 404; a cancelled request; a denied navigation; destroy), and
 `WindowsWebViewHostTest` for the Kotlin layer (`.github/workflows/extended-window-windows-webview.yml`).
 
 Linux: `linux-webview/test/c/x11_webview_probe.c` against Ubuntu 24.04's WebKitGTK under Xvfb
 (the library found; a page from a base URL with its title and message; JSON values, undefined
 and a thrown error; the user agent suffix; the plug, reparented as a slot does it, showing the
-page where it is put, by pixels; a custom scheme answered from another thread, once; a
-cancelled request; a denied navigation; destroy), `LinuxWebViewHostTest`, and common's
+page where it is put, by pixels; a custom scheme answered from another thread, once; a file
+answered by path and a folder answered 404; a cancelled request; a denied navigation; destroy), `LinuxWebViewHostTest`, and common's
 `NativeWebViewHostTest` for the layer both systems share
 (`.github/workflows/extended-window-linux-webview.yml`).
 
 Android: `android-webview-probe`, an app that runs the same checks on an emulator's WebView
-(API 34) and writes them to logcat, which `.github/workflows/extended-window-android-webview.yml`
+(API 34), a page outside `allowedOrigins` whose message is not delivered and a local folder
+served with its 404s among them, and writes them to logcat, which `.github/workflows/extended-window-android-webview.yml`
 reads (`run-probe.sh`), and `AndroidScriptsTest` for the script wrapping.
 
 Native image: `graalvm/graalvm-webview` (`GraalWebViewHost`) calls the same C by name. Its
