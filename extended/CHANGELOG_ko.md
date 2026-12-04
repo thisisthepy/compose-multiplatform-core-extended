@@ -19,6 +19,12 @@
 
 ### 창 모듈 (`org.thisisthepy.compose.window`)
 
+- **기능.** GraalVM Linux 와 Windows 창이 CSS cursor 키워드로 포인터를 정합니다 (#283).
+  `X11Window.setCursorShape(CursorShape)` 는 `CursorShape.x11Font` 가 가리키는 X 커서 폰트 글리프를 새 C
+  함수 `dxc_native_set_cursor_font` 로, `Win32GraalWindow.setCursorShape(CursorShape)` 는
+  `CursorShape.win32Idc` 가 가리키는 시스템 커서를 `dxc_native_set_cursor_id` 로 씁니다. Kotlin/Native 창과 같은
+  표와 같은 호출입니다. 모든 키워드가 제 모양을 갖고, `None` 이면 포인터를 숨깁니다. 여섯 모양의
+  `setCursor(Int)` 는 그대로입니다.
 - **기능.** Windows 창이 보이지 않게 된 때를 알립니다. 최소화되거나 세션이 잠기면
   `WindowEvent.WINDOW_HIDDEN`, 복원·최대화되고 잠금이 풀리면 `WindowEvent.WINDOW_SHOWN` 이 오고, 이유
   (`HIDDEN_MINIMISED`, `HIDDEN_SESSION_LOCKED`)는 `keyCode` 에 담깁니다. Kotlin/Native 와 GraalVM 창 모두 같은

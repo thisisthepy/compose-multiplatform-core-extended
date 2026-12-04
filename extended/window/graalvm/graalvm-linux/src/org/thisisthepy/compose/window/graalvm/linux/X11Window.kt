@@ -11,6 +11,7 @@ import org.thisisthepy.compose.window.AccessibleElement
 import org.thisisthepy.compose.window.CaptionAction
 import org.thisisthepy.compose.window.CaptionGesture
 import org.thisisthepy.compose.window.ContextMenuItem
+import org.thisisthepy.compose.window.CursorShape
 import org.thisisthepy.compose.window.WindowCaption
 import org.thisisthepy.compose.window.WindowEdge
 import org.thisisthepy.compose.window.X11Chrome
@@ -528,6 +529,14 @@ class X11Window @OptIn(InternalWindowApi::class) internal constructor(
      * left and right, 5 resize up and down.
      */
     fun setCursor(shape: Int) = X11Natives.setCursor(shape)
+
+    /**
+     * Sets the pointer over the window by its CSS keyword (FR-47.1, #283): the X cursor font's
+     * glyph [CursorShape.x11Font] names, the table the Kotlin/Native X11 window uses, or a blank
+     * cursor for [CursorShape.None]. Asking for the shape the pointer already has sends nothing
+     * to the server.
+     */
+    fun setCursorShape(shape: CursorShape) = X11Natives.setCursorFont(shape.x11Font)
 
     // The chrome: what the scene draws instead of the window manager's frame, and the moves
     // and resizes a press in it hands to the manager.

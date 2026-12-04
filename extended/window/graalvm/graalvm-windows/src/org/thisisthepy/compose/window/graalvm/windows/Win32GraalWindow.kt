@@ -16,6 +16,7 @@ import java.nio.ByteOrder
 import org.graalvm.word.WordFactory
 import org.thisisthepy.compose.window.AccessibleAction
 import org.thisisthepy.compose.window.AccessibleElement
+import org.thisisthepy.compose.window.CursorShape
 import org.thisisthepy.compose.window.FrameClock
 import org.thisisthepy.compose.window.InternalWindowApi
 import org.thisisthepy.compose.window.NativeViewSlots
@@ -109,7 +110,10 @@ private external fun nativePopupMenu(
 private external fun nativePopupMenuClose()
 
 @CFunction("dxc_native_set_cursor")
-private external fun setCursorShape(shape: Int)
+private external fun nativeSetCursor(shape: Int)
+
+@CFunction("dxc_native_set_cursor_id")
+private external fun nativeSetCursorId(idc: Int)
 
 @CFunction("dxc_native_text_scale_percent")
 private external fun textScalePercent(): Int
@@ -261,7 +265,15 @@ class Win32GraalWindow @OptIn(InternalWindowApi::class) internal constructor(
     fun setRasterResize(enabled: Boolean) = setRasterResize(if (enabled) 1 else 0)
 
     /** Sets the mouse cursor to [shape], one of the cursor numbers the C side defines. */
-    fun setCursor(shape: Int) = setCursorShape(shape)
+    fun setCursor(shape: Int) = nativeSetCursor(shape)
+
+    /**
+     * Sets the pointer over the window by its CSS keyword (FR-47.1, #283): the system cursor
+     * [CursorShape.win32Idc] names, the table the Kotlin/Native Windows window uses, or hidden
+     * for [CursorShape.None]. Kept until the next call; the window puts it back whenever the
+     * pointer is over the client area.
+     */
+    fun setCursorShape(shape: CursorShape) = nativeSetCursorId(shape.win32Idc)
 
     /**
      * The system's text size as a multiplier, 1 when unchanged.
