@@ -3,7 +3,8 @@
 // to the host; scripts return their value as JSON and a thrown error as a failure; the user
 // agent suffix; a custom scheme is answered from another thread and a request the page gave up
 // on is cancelled; a denied navigation does not happen; the plug, reparented into a window as a
-// native view slot does it, shows the page where it is put; destroy.
+// native view slot does it, shows the page where it is put; focus by direction puts the page's
+// first element in focus for 1 and its last for 2, by WebKitGTK's own; destroy.
 //
 // Built with cc against ../../cinterop/include/x11_webview.c and -lX11 -ldl -lpthread. Prints
 // "webview probe: ..." lines and exits 1 if any check failed.
@@ -267,6 +268,27 @@ int main(void) {
     pump_until(never, 1.0);
     value = eval("location.href", &ok);
     CHECK(ok == 1 && strcmp(value, "\"app://other/\"") == 0, "after a denied navigation the page is %s", value);
+
+    // Focus by direction: the slot gives the plug the X focus, then the view moves it to the
+    // page's first element for 1 and its last for 2 (no bridge script here: WebKitGTK's own).
+    dxc_webview_load_html(current, "<!doctype html><button id=first>1</button><button id=last>2</button>",
+                          "app://focus/");
+    wait_loads(1);
+    const int directions[2] = {1, 2};
+    const char *const wanted[2] = {"\"first\"", "\"last\""};
+    for (int i = 0; i < 2; i++) {
+        XSetInputFocus(display, (Window)host, RevertToParent, CurrentTime);
+        XSync(display, False);
+        dxc_webview_focus(current, directions[i]);
+        value = "";
+        for (int tries = 0; tries < 50; tries++) {
+            value = eval("document.activeElement ? document.activeElement.id : ''", &ok);
+            if (ok == 1 && strcmp(value, wanted[i]) == 0) break;
+            pump_until(never, 0.1);
+        }
+        CHECK(ok == 1 && strcmp(value, wanted[i]) == 0, "focus %d put %s in focus, not %s", directions[i], value,
+              wanted[i]);
+    }
 
     // Destroy, and an answer after it is dropped.
     dxc_webview_destroy(current);

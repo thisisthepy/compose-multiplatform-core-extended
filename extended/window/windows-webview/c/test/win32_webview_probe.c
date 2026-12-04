@@ -3,7 +3,9 @@
 // to the host; scripts return their value as JSON and a thrown error as a failure; a custom
 // scheme is answered from another thread and a request the page gave up on is cancelled; a
 // denied navigation does not happen; the view is placed where its host window is; a missing
-// runtime fails creation later, never inside create; destroy takes the host window down.
+// runtime fails creation later, never inside create; focus by direction puts the page's first
+// element in focus for 1 and its last for 2, by WebView2's own MoveFocus; destroy takes the
+// host window down.
 //
 // Built by MSVC against the static library of c/win32_webview.cpp and WebView2LoaderStatic.lib.
 // Prints "webview probe: ..." lines and exits 1 on the first failed check.
@@ -120,6 +122,8 @@ static int has_bridge(void) { return last_bridge[0] != 0; }
 static int has_title(void) { return last_title[0] != 0; }
 static int64_t want_cancel = 0;
 static int is_cancelled(void) { return cancelled_id == want_cancel; }
+
+static int never(void) { return 0; }
 
 static const char *eval(dxc_webview *view, const char *script, int *ok) {
     static int64_t next = 100;
@@ -301,6 +305,27 @@ int main(void) {
     pump_until(has_title, 1.0);
     value = eval(current, "location.href", &ok);
     CHECK(ok == 1 && strcmp(value, "\"app://other/\"") == 0, "after a denied navigation the page is %s", value);
+
+    // Focus by direction: the slot gives the host window the keyboard, then the view moves it to
+    // the page's first element for 1 and its last for 2 (no bridge script here: WebView2's own).
+    dxc_webview_load_html(current, "<!doctype html><button id=first>1</button><button id=last>2</button>",
+                          "app://focus/");
+    wait_loads(1);
+    SetForegroundWindow(parent);
+    const int directions[2] = {1, 2};
+    const char *const wanted[2] = {"\"first\"", "\"last\""};
+    for (int i = 0; i < 2; i++) {
+        SetFocus(hostWindow);
+        dxc_webview_focus(current, directions[i]);
+        value = "";
+        for (int tries = 0; tries < 50; tries++) {
+            value = eval(current, "document.activeElement ? document.activeElement.id : ''", &ok);
+            if (ok == 1 && strcmp(value, wanted[i]) == 0) break;
+            pump_until(never, 0.1);
+        }
+        CHECK(ok == 1 && strcmp(value, wanted[i]) == 0, "focus %d put %s in focus, not %s", directions[i], value,
+              wanted[i]);
+    }
 
     // Destroy takes the host window down, and an answer after it is dropped.
     dxc_webview_destroy(current);

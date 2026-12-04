@@ -8,6 +8,7 @@ import org.thisisthepy.compose.window.WebView
 import org.thisisthepy.compose.window.WebViewAvailability
 import org.thisisthepy.compose.window.WebViewConfig
 import org.thisisthepy.compose.window.WebViewListener
+import org.thisisthepy.compose.window.WebViewState
 import kotlinx.cinterop.interpretObjCPointerOrNull
 import kotlinx.cinterop.toCPointer
 import kotlinx.cinterop.CPointed
@@ -68,10 +69,16 @@ class AppleWebViewMacosTest {
         val events = mutableListOf<String>()
         var ready: WebView? = null
         var deny: (String) -> Boolean = { false }
+        var whenReady: (WebView) -> Unit = {}
+
+        override fun onStateChanged(state: WebViewState) {
+            events += "state $state"
+        }
 
         override fun onReady(view: WebView) {
             ready = view
             events += "ready"
+            whenReady(view)
         }
 
         override fun onFailed(reason: String) {
@@ -113,8 +120,11 @@ class AppleWebViewMacosTest {
         val view = AppleWebViewHost().create(config, heard)
         views += view
         assertEquals(0L, view.handle, "no handle before onReady")
+        assertEquals(WebViewState.Creating, view.state)
         assertTrue(heard.events.isEmpty(), "nothing is reported before create returns")
         pumpUntil("onReady") { heard.ready != null }
+        assertEquals(WebViewState.Ready, view.state)
+        assertEquals(listOf("state Ready", "ready"), heard.events.take(2), "Ready is reported before onReady")
         // WKWebView is named only at run time: the module links no WebKit (#384).
         val webView = interpretObjCPointerOrNull<NSView>(view.handle.toCPointer<CPointed>()!!.rawValue)
         assertNotNull(webView, "the handle is a view")
@@ -249,6 +259,60 @@ class AppleWebViewMacosTest {
         pumpUntil("leaving previous") { "leaving Previous" in heard.events }
     }
 
+    private val twoButtons = """<!doctype html><title>Two</title><button id="first">1</button><button id="last">2</button>"""
+
+    /** Whether the window's first responder is [webView] or a view inside it. */
+    private fun hasKeyboard(webView: NSView): Boolean =
+        (window.firstResponder as? NSView)?.isDescendantOf(webView) == true
+
+    @Test
+    fun focusFromEitherDirectionGivesTheViewTheKeyboardAndThePagesFirstOrLastElement() {
+        val (view, _) = open(WebViewConfig(html = twoButtons, baseUrl = "app://test/", schemes = mapOf("app" to WebResourceHandler { _, r -> r.fail() })))
+        val webView = interpretObjCPointerOrNull<NSView>(view.handle.toCPointer<CPointed>()!!.rawValue)!!
+        window.makeFirstResponder(null)
+        assertTrue(!hasKeyboard(webView))
+
+        view.focus(WebFocusDirection.Next)
+        assertTrue(hasKeyboard(webView), "Tab into the view gives it the keyboard")
+        assertEquals("\"first\"", view.eval("document.activeElement.id").getOrThrow())
+
+        window.makeFirstResponder(null)
+        view.focus(WebFocusDirection.Previous)
+        assertTrue(hasKeyboard(webView), "Shift+Tab into the view gives it the keyboard")
+        assertEquals("\"last\"", view.eval("document.activeElement.id").getOrThrow())
+
+        // Programmatic leaves the page's own focus where it was.
+        window.makeFirstResponder(null)
+        view.focus(WebFocusDirection.Programmatic)
+        assertTrue(hasKeyboard(webView))
+        assertEquals("\"last\"", view.eval("document.activeElement.id").getOrThrow())
+    }
+
+    @Test
+    fun focusAskedForWhileCreatingGivesTheViewTheKeyboardOnceReady() {
+        val heard = Heard()
+        var webView: NSView? = null
+        // As a widget does: the view goes into its slot in onReady.
+        heard.whenReady = {
+            webView = interpretObjCPointerOrNull<NSView>(it.handle.toCPointer<CPointed>()!!.rawValue)!!.also { v ->
+                v.setFrame(NSMakeRect(0.0, 0.0, 400.0, 300.0))
+                window.contentView!!.addSubview(v)
+            }
+        }
+        val view = AppleWebViewHost().create(
+            WebViewConfig(html = twoButtons, baseUrl = "app://test/", schemes = mapOf("app" to WebResourceHandler { _, r -> r.fail() })),
+            heard,
+        )
+        views += view
+        window.makeFirstResponder(null)
+        view.focus(WebFocusDirection.Next)
+        assertEquals(WebViewState.Creating, view.state)
+        pumpUntil("onReady") { heard.ready != null }
+        assertTrue(hasKeyboard(webView!!), "the focus asked for while Creating is done once Ready")
+        pumpUntil("the first page") { heard.events.any { it.startsWith("loaded ") } }
+        assertTrue(hasKeyboard(webView!!), "the page keeps the keyboard after it loads")
+    }
+
     @Test
     fun aDestroyedViewHasNoHandleAndIgnoresCalls() {
         val (view, heard) = open(WebViewConfig(html = page, baseUrl = "app://test/", schemes = mapOf("app" to WebResourceHandler { _, r -> r.fail() })))
@@ -256,6 +320,7 @@ class AppleWebViewMacosTest {
         webView.removeFromSuperview()
         view.destroy()
         assertEquals(0L, view.handle)
+        assertEquals(WebViewState.Gone, view.state)
         val before = heard.events.size
         view.loadUrl("app://test/again")
         view.postMessage("{}")

@@ -16,6 +16,8 @@ import org.thisisthepy.compose.window.WebViewAvailability
 import org.thisisthepy.compose.window.WebViewConfig
 import org.thisisthepy.compose.window.WebViewListener
 import org.thisisthepy.compose.window.NavigationDecision
+import org.thisisthepy.compose.window.WebFocusDirection
+import org.thisisthepy.compose.window.WebViewState
 import org.thisisthepy.compose.window.android.webview.AndroidWebViewHost
 
 /**
@@ -25,8 +27,9 @@ import org.thisisthepy.compose.window.android.webview.AndroidWebViewHost
  * error as a failure; the user agent suffix; a custom scheme answered from another thread, once;
  * a request the page gave up on is cancelled; a denied navigation does not happen; window.open
  * from script and a target=_blank link each ask for a new window with their URL and open none, and
- * a bare window.open() opens none and asks for nothing;
- * destroy.
+ * a bare window.open() opens none and asks for nothing; the state from Creating to Ready to
+ * Gone; focus from either direction gives the WebView the keyboard and the page's first or last
+ * element; destroy.
  *
  * Each check writes "webview probe: ..." to logcat under DxcWebViewProbe, and the last line is
  * "webview probe: ok" or "webview probe: N failed".
@@ -155,7 +158,9 @@ class ProbeActivity : Activity() {
         )
         check(!ready, "ready inside create")
         check(view!!.handle == 0L, "a handle before ready")
+        check(view!!.state == WebViewState.Creating, "the state before ready is ${view!!.state}")
         waitFor("ready", done = { ready }) {
+            check(view!!.state == WebViewState.Ready, "the state after ready is ${view!!.state}")
             val webView = host.viewOf(view!!.handle)
             check(webView is WebView, "the handle names no WebView")
             frame.addView(webView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 600))
@@ -269,7 +274,7 @@ class ProbeActivity : Activity() {
         eval("window.open(); 0") {
             main.postDelayed({
                 check(newWindows.isEmpty(), "a bare window.open() asked for $newWindows")
-                noWindowOpened("a bare window.open()") { destroy() }
+                noWindowOpened("a bare window.open()") { focus() }
             }, 2000)
         }
     }
@@ -283,12 +288,35 @@ class ProbeActivity : Activity() {
         }
     }
 
+    /** Tab and Shift+Tab into the view: the WebView takes the keyboard, the page its first or last element. */
+    private fun focus() {
+        val before = loads
+        view!!.loadHtml("<!doctype html><button id=first>1</button><button id=last>2</button>", "app://focus/")
+        waitFor("the page with two buttons", done = { loads > before }) {
+            val webView = host.viewOf(view!!.handle)!!
+            webView.clearFocus()
+            view!!.focus(WebFocusDirection.Next)
+            check(webView.hasFocus(), "focus(Next) did not give the WebView the keyboard")
+            eval("document.activeElement.id") { first ->
+                check(first.getOrNull() == "\"first\"", "focus(Next) focused $first")
+                webView.clearFocus()
+                view!!.focus(WebFocusDirection.Previous)
+                check(webView.hasFocus(), "focus(Previous) did not give the WebView the keyboard")
+                eval("document.activeElement.id") { last ->
+                    check(last.getOrNull() == "\"last\"", "focus(Previous) focused $last")
+                    destroy()
+                }
+            }
+        }
+    }
+
     private fun destroy() {
         val handle = view!!.handle
         frame.removeAllViews()
         view!!.destroy()
         check(host.viewOf(handle) == null, "the WebView outlived destroy")
         check(view!!.handle == 0L, "a handle after destroy")
+        check(view!!.state == WebViewState.Gone, "the state after destroy is ${view!!.state}")
         log(if (failures == 0) "ok" else "$failures failed")
         finish()
     }

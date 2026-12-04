@@ -58,9 +58,14 @@ class NativeWebViewHostTest {
 
     private class Heard : WebViewListener {
         val events = mutableListOf<String>()
+
+        /** The state changes and the events that follow them, in order. */
+        val states = mutableListOf<String>()
         var ready: WebView? = null
-        override fun onReady(view: WebView) { ready = view; events += "ready" }
-        override fun onFailed(reason: String) { events += "failed $reason" }
+        var whenReady: (WebView) -> Unit = {}
+        override fun onStateChanged(state: WebViewState) { states += "state $state" }
+        override fun onReady(view: WebView) { ready = view; events += "ready"; states += "ready"; whenReady(view) }
+        override fun onFailed(reason: String) { events += "failed $reason"; states += "failed" }
         override fun onNavigationStarting(url: String, isMainFrame: Boolean, userInitiated: Boolean): NavigationDecision {
             events += "navigate $url $isMainFrame $userInitiated"
             return if (url.endsWith("/denied")) NavigationDecision.Deny else NavigationDecision.Allow
@@ -70,7 +75,7 @@ class NativeWebViewHostTest {
         override fun onTitleChanged(title: String) { events += "title $title" }
         override fun onMessage(json: String) { events += "message $json" }
         override fun onFocusLeaving(direction: WebFocusDirection) { events += "leaving $direction" }
-        override fun onProcessGone(reason: String) { events += "gone $reason" }
+        override fun onProcessGone(reason: String) { events += "gone $reason"; states += "gone" }
     }
 
     private val failing = WebResourceHandler { _, reply -> reply.fail() }
@@ -240,6 +245,143 @@ class NativeWebViewHostTest {
         backend.say(NativeWebViewEvent.TITLE_CHANGED, text = "late")
         view.loadUrl("app://x/")
         assertEquals(listOf("ready"), heard.events)
+    }
+
+    @Test
+    fun aViewIsCreatingUntilReadyWhichIsReportedBeforeOnReady() {
+        val (backend, view, heard) = make(WebViewConfig())
+        assertEquals(WebViewState.Creating, view.state)
+        var stateInOnReady: WebViewState? = null
+        heard.whenReady = { stateInOnReady = it.state }
+        backend.say(NativeWebViewEvent.READY, handle = 5)
+        assertEquals(WebViewState.Ready, view.state)
+        assertEquals(WebViewState.Ready, stateInOnReady)
+        assertEquals(listOf("state Ready", "ready"), heard.states)
+    }
+
+    @Test
+    fun aFailedCreationIsGoneAndTakesNoCalls() {
+        val (backend, view, heard) = make(WebViewConfig(url = "https://a.example/"))
+        backend.say(NativeWebViewEvent.FAILED, text = "no runtime")
+        assertEquals(WebViewState.Gone, view.state)
+        assertEquals(listOf("state Gone", "failed"), heard.states)
+        assertEquals(listOf("failed no runtime"), heard.events)
+        assertEquals(0L, view.handle)
+        view.loadUrl("https://a.example/")
+        view.focus(WebFocusDirection.Next)
+        assertEquals(emptyList(), backend.native.calls)
+        // A READY after it (it never comes) does not bring the view back.
+        backend.say(NativeWebViewEvent.READY, handle = 5)
+        assertEquals(WebViewState.Gone, view.state)
+        assertEquals(0L, view.handle)
+        view.destroy()
+        assertEquals(listOf("destroy"), backend.native.calls)
+    }
+
+    @Test
+    fun theProcessEndingMakesTheViewGoneAndEveryCallButDestroyDoNothing() {
+        val (backend, view, heard) = make(WebViewConfig())
+        backend.say(NativeWebViewEvent.READY, handle = 5)
+        val results = mutableListOf<Result<String>>()
+        view.evaluateJavaScript("slow()") { results += it }
+        backend.native.calls.clear()
+
+        backend.say(NativeWebViewEvent.PROCESS_GONE, text = "the web content process ended")
+        assertEquals(WebViewState.Gone, view.state)
+        assertEquals(listOf("state Ready", "ready", "state Gone", "gone"), heard.states)
+        assertEquals(0L, view.handle)
+        // The script still running fails now, with why, and a late answer is dropped.
+        assertEquals(1, results.size)
+        assertEquals("the web content process ended", results[0].exceptionOrNull()?.message)
+        backend.say(NativeWebViewEvent.SCRIPT_RESULT, id = 1, text = "2", success = true)
+        assertEquals(1, results.size)
+
+        view.loadUrl("https://a.example/")
+        view.loadHtml("<p>", null)
+        view.reload()
+        view.stop()
+        view.goBack()
+        view.goForward()
+        backend.native.source = "https://a.example/"
+        view.postMessage("{}")
+        view.setZoom(2.0)
+        view.focus(WebFocusDirection.Previous)
+        view.evaluateJavaScript("1") { results += it }
+        assertEquals(emptyList(), backend.native.calls)
+        assertEquals(2, results.size)
+        assertTrue(results[1].isFailure, "a script on a view that is gone fails at once")
+
+        // Reported once, and nothing brings it back.
+        backend.say(NativeWebViewEvent.PROCESS_GONE, text = "again")
+        backend.say(NativeWebViewEvent.READY, handle = 6)
+        assertEquals(listOf("state Ready", "ready", "state Gone", "gone"), heard.states)
+        assertEquals(WebViewState.Gone, view.state)
+
+        view.destroy()
+        assertEquals(listOf("destroy"), backend.native.calls)
+    }
+
+    @Test
+    fun aScriptAskedForWhileCreatingFailsAtOnce() {
+        val (backend, view, _) = make(WebViewConfig())
+        var result: Result<String>? = null
+        view.evaluateJavaScript("1+1") { result = it }
+        assertTrue(result?.isFailure == true, "the script failed at once")
+        assertEquals(emptyList(), backend.native.calls)
+    }
+
+    @Test
+    fun destroyMakesTheViewGoneWithoutTellingTheListener() {
+        val (backend, view, heard) = make(WebViewConfig())
+        backend.say(NativeWebViewEvent.READY, handle = 5)
+        view.destroy()
+        assertEquals(WebViewState.Gone, view.state)
+        assertEquals(listOf("state Ready", "ready"), heard.states)
+
+        // Destroyed while still Creating: Gone, and its READY is not heard.
+        val (other, creating, heardOther) = make(WebViewConfig())
+        creating.destroy()
+        assertEquals(WebViewState.Gone, creating.state)
+        other.say(NativeWebViewEvent.READY, handle = 6)
+        assertEquals(emptyList(), heardOther.states)
+        assertEquals(listOf("destroy"), other.native.calls)
+    }
+
+    @Test
+    fun focusAskedForWhileCreatingIsDoneOnceReadyAfterTheFirstPageStarts() {
+        val (backend, view, heard) = make(WebViewConfig(url = "https://a.example/"))
+        view.focus(WebFocusDirection.Next)
+        view.focus(WebFocusDirection.Previous)
+        assertEquals(emptyList(), backend.native.calls)
+        var callsInOnReady: List<String>? = null
+        heard.whenReady = { callsInOnReady = backend.native.calls.toList() }
+        backend.say(NativeWebViewEvent.READY, handle = 5)
+        // The widget attaches the view in onReady, before the system is asked to focus it.
+        assertEquals(emptyList(), callsInOnReady)
+        assertEquals(
+            listOf(
+                "navigate https://a.example/",
+                "focus 2", "evaluate 0 ${WebViewBridge.focusScript(WebFocusDirection.Previous)}",
+            ),
+            backend.native.calls,
+        )
+        // Done once: a later event does not focus again.
+        backend.say(NativeWebViewEvent.LOAD_FINISHED, url = "https://a.example/", success = true)
+        assertEquals(3, backend.native.calls.size)
+    }
+
+    @Test
+    fun focusAskedForWhileCreatingIsDroppedWhenTheViewNeverBecomesReady() {
+        val (backend, view, _) = make(WebViewConfig())
+        view.focus(WebFocusDirection.Next)
+        backend.say(NativeWebViewEvent.FAILED, text = "no runtime")
+        assertEquals(emptyList(), backend.native.calls)
+
+        val (other, destroyed, _) = make(WebViewConfig())
+        destroyed.focus()
+        destroyed.destroy()
+        other.say(NativeWebViewEvent.READY, handle = 5)
+        assertEquals(listOf("destroy"), other.native.calls)
     }
 
     @Test
