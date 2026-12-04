@@ -123,7 +123,6 @@ class NativeWebView internal constructor(
 ) : WebView, NativeWebViewSink {
     internal var native: NativeWebViewCalls? = null
     private val origins = WebViewOrigins(config.schemes.keys)
-    private var ready = false
     private var destroyed = false
     private var hostHandle = 0L
     private var nextScript = 0L
@@ -132,28 +131,69 @@ class NativeWebView internal constructor(
     /** The custom-scheme requests the C still waits on, by id. */
     private val requests = mutableMapOf<Long, WebResourceRequest>()
 
-    override val handle: Long get() = if (ready) hostHandle else 0L
+    /** The last focus asked for while Creating, done once Ready. */
+    private var wantedFocus: WebFocusDirection? = null
+
+    override var state: WebViewState = WebViewState.Creating
+        private set
+
+    override val handle: Long get() = if (state == WebViewState.Ready) hostHandle else 0L
+
+    /** The C's view while Ready, which is when calls reach it. */
+    private val live: NativeWebViewCalls? get() = native?.takeIf { state == WebViewState.Ready }
 
     override fun event(event: NativeWebViewEvent) {
         if (destroyed) return
+        if (state == WebViewState.Gone) {
+            // Nothing reaches the listener any more; the C still settles its requests.
+            when (event.kind) {
+                NativeWebViewEvent.RESOURCE -> native?.fail(event.id)
+                NativeWebViewEvent.RESOURCE_CANCELLED -> requests.remove(event.id)?.onCancelled?.invoke()
+                NativeWebViewEvent.RESOURCE_DONE -> requests.remove(event.id)
+            }
+            return
+        }
         when (event.kind) {
             NativeWebViewEvent.READY -> {
+                if (state != WebViewState.Creating) return
                 hostHandle = event.handle
-                ready = true
+                state = WebViewState.Ready
+                listener.onStateChanged(WebViewState.Ready)
                 listener.onReady(this)
+                // The listener may have destroyed the view.
+                if (state != WebViewState.Ready) return
                 when {
                     config.url != null -> loadUrl(config.url!!)
                     config.html != null -> loadHtml(config.html!!, config.baseUrl)
                 }
+                // After onReady, where the widget attached the view, so the system can focus it.
+                wantedFocus?.let {
+                    wantedFocus = null
+                    focus(it)
+                }
             }
-            NativeWebViewEvent.FAILED -> listener.onFailed(event.text ?: "the webview failed")
+            NativeWebViewEvent.FAILED -> {
+                if (state != WebViewState.Creating) return
+                val reason = event.text ?: "the webview failed"
+                gone()
+                listener.onStateChanged(WebViewState.Gone)
+                listener.onFailed(reason)
+            }
             NativeWebViewEvent.NEW_WINDOW -> listener.onNewWindowRequested(event.url ?: "")
             NativeWebViewEvent.LOAD_FINISHED -> listener.onLoadFinished(event.url ?: "", event.success)
             NativeWebViewEvent.TITLE_CHANGED -> listener.onTitleChanged(event.text ?: "")
             NativeWebViewEvent.BRIDGE -> bridge(event.url, event.text ?: return)
             NativeWebViewEvent.FOCUS_LEAVING ->
                 listener.onFocusLeaving(if (event.success) WebFocusDirection.Next else WebFocusDirection.Previous)
-            NativeWebViewEvent.PROCESS_GONE -> listener.onProcessGone(event.text ?: "a webview process ended")
+            NativeWebViewEvent.PROCESS_GONE -> {
+                if (state != WebViewState.Ready) return
+                val reason = event.text ?: "a webview process ended"
+                val waiting = gone()
+                listener.onStateChanged(WebViewState.Gone)
+                listener.onProcessGone(reason)
+                // A script still running fails now; the system's late answer, if any, is dropped.
+                for (onResult in waiting) onResult(Result.failure(IllegalStateException(reason)))
+            }
             NativeWebViewEvent.RESOURCE -> resource(event)
             NativeWebViewEvent.RESOURCE_CANCELLED -> requests.remove(event.id)?.onCancelled?.invoke()
             NativeWebViewEvent.RESOURCE_DONE -> requests.remove(event.id)
@@ -164,8 +204,21 @@ class NativeWebView internal constructor(
         }
     }
 
-    override fun navigationStarting(url: String, mainFrame: Boolean, userInitiated: Boolean): Boolean =
-        destroyed || listener.onNavigationStarting(url, mainFrame, userInitiated) == NavigationDecision.Allow
+    override fun navigationStarting(url: String, mainFrame: Boolean, userInitiated: Boolean): Boolean = when {
+        destroyed -> true
+        // Nothing loads in a view that is gone, and the listener is not asked.
+        state == WebViewState.Gone -> false
+        else -> listener.onNavigationStarting(url, mainFrame, userInitiated) == NavigationDecision.Allow
+    }
+
+    /** Makes the view Gone; answers the scripts that were still running, for the caller to fail. */
+    private fun gone(): List<(Result<String>) -> Unit> {
+        state = WebViewState.Gone
+        wantedFocus = null
+        val waiting = scripts.values.toList()
+        scripts.clear()
+        return waiting
+    }
 
     private fun bridge(url: String?, raw: String) {
         when (val message = BridgeMessage.parse(raw)) {
@@ -207,52 +260,61 @@ class NativeWebView internal constructor(
     }
 
     override fun loadUrl(url: String) {
-        val view = native?.takeIf { ready } ?: return
+        val view = live ?: return
         origins.loadedByApplication(url)
         view.navigate(url)
     }
 
     override fun loadHtml(html: String, baseUrl: String?) {
-        val view = native?.takeIf { ready } ?: return
+        val view = live ?: return
         origins.loadedByApplication(baseUrl)
         view.loadHtml(html, baseUrl)
     }
 
     override fun reload() {
-        native?.takeIf { ready }?.reload()
+        live?.reload()
     }
 
     override fun stop() {
-        native?.takeIf { ready }?.stop()
+        live?.stop()
     }
 
     override fun goBack() {
-        native?.takeIf { ready }?.goBack()
+        live?.goBack()
     }
 
     override fun goForward() {
-        native?.takeIf { ready }?.goForward()
+        live?.goForward()
     }
 
     override fun evaluateJavaScript(script: String, onResult: (Result<String>) -> Unit) {
-        val view = native?.takeIf { ready } ?: return
+        val view = live
+        if (view == null) {
+            val why = if (state == WebViewState.Creating) "the webview is not ready yet" else "the webview is gone"
+            onResult(Result.failure(IllegalStateException(why)))
+            return
+        }
         val id = ++nextScript
         scripts[id] = onResult
         view.evaluate(script, id)
     }
 
     override fun postMessage(json: String) {
-        val view = native?.takeIf { ready } ?: return
+        val view = live ?: return
         if (!origins.isOwn(view.source())) return
         view.evaluate(WebViewBridge.deliverScript(json), 0)
     }
 
     override fun setZoom(factor: Double) {
-        native?.takeIf { ready }?.setZoom(factor)
+        live?.setZoom(factor)
     }
 
     override fun focus(direction: WebFocusDirection) {
-        val view = native?.takeIf { ready } ?: return
+        if (state == WebViewState.Creating) {
+            wantedFocus = direction
+            return
+        }
+        val view = live ?: return
         view.focus(
             when (direction) {
                 WebFocusDirection.Programmatic -> 0
@@ -270,7 +332,8 @@ class NativeWebView internal constructor(
         // Requests still waiting are cancelled by the C, and reported here, before it returns.
         view.destroy()
         destroyed = true
-        ready = false
+        state = WebViewState.Gone
+        wantedFocus = null
         native = null
         scripts.clear()
         requests.clear()

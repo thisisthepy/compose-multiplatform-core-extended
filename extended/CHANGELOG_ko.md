@@ -19,6 +19,16 @@
 
 ### 창 모듈 (`org.thisisthepy.compose.window`)
 
+- **기능.** 웹뷰가 호출을 받는지 알립니다. `WebView.state` 가 `WebViewState.Creating`, `Ready`, `Gone` 중
+  하나이고, `WebViewListener.onStateChanged` 가 바뀔 때마다 `onReady`, `onFailed`, `onProcessGone` 보다 먼저
+  알립니다. Ready 가 아니면 `focus` 와 `destroy` 말고는 아무 일도 하지 않고, `evaluateJavaScript` 는 바로
+  실패합니다. 페이지의 프로세스가 끝날 때 돌던 스크립트는 그 이유와 함께 실패합니다. 프로세스가 끝난 뷰는
+  모든 시스템에서 다시 Ready 가 되지 않습니다. 없애고 새로 만듭니다. WebView2 는 iframe, GPU, 도우미 프로세스가
+  끝난 것을 더 이상 `onProcessGone` 으로 알리지 않습니다. 페이지가 그대로 있기 때문입니다. Creating 동안 요청한
+  `focus` 는 Ready 가 된 뒤 `onReady` 다음에 합니다. `focus(Next)` 와 `focus(Previous)` 는 모든 시스템에서
+  페이지의 첫 요소나 마지막 요소에 포커스를 둡니다. `WebView` 에 `state` 가 새로 생겼으므로 포크 밖의 구현은
+  이것을 더해야 합니다. `window/docs/webview-host.md` §4.1, §5 를 보세요. (#360)
+
 - **기능.** Windows 창이 보이지 않게 된 때를 알립니다. 최소화되거나 세션이 잠기면
   `WindowEvent.WINDOW_HIDDEN`, 복원·최대화되고 잠금이 풀리면 `WindowEvent.WINDOW_SHOWN` 이 오고, 이유
   (`HIDDEN_MINIMISED`, `HIDDEN_SESSION_LOCKED`)는 `keyCode` 에 담깁니다. Kotlin/Native 와 GraalVM 창 모두 같은

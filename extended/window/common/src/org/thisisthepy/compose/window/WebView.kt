@@ -60,8 +60,14 @@ data class WebViewConfig(
 }
 
 interface WebView {
-    /** The view to attach with [NativeViews.attach]: an `NSView*`, `HWND` or X window id. 0 until ready. */
+    /** The view to attach with [NativeViews.attach]: an `NSView*`, `HWND` or X window id. 0 unless [WebViewState.Ready]. */
     val handle: Long
+
+    /**
+     * Where the view is ([WebViewState]). Every call but [focus] and [destroy] does nothing unless
+     * it is [WebViewState.Ready], and [evaluateJavaScript]'s callback then fails at once.
+     */
+    val state: WebViewState
 
     fun loadUrl(url: String)
 
@@ -90,11 +96,36 @@ interface WebView {
 
     fun setZoom(factor: Double)
 
-    /** Gives the page keyboard focus: its first element for [WebFocusDirection.Next], last for Previous. */
+    /**
+     * Gives the view the keyboard, and the page's first element for [WebFocusDirection.Next] or
+     * its last for Previous. Asked for while [WebViewState.Creating], the last one is done once
+     * the view is Ready, right after [WebViewListener.onReady]; while Gone it does nothing.
+     */
     fun focus(direction: WebFocusDirection = WebFocusDirection.Programmatic)
 
-    /** Takes the view down; the caller detaches it from [NativeViews] first. Calls after this do nothing. */
+    /**
+     * Takes the view down, in any state; the caller detaches it from [NativeViews] first. The
+     * view is then [WebViewState.Gone], with no callback, and calls after this do nothing.
+     */
     fun destroy()
+}
+
+/**
+ * A view's readiness, which only moves forward (extended/window/docs/webview-host.md §4.1).
+ * [WebViewListener.onStateChanged] reports each change the view makes itself.
+ */
+enum class WebViewState {
+    /** Being made, from [WebViewHost.create] until [WebViewListener.onReady] or onFailed. */
+    Creating,
+
+    /** Made, and taking calls. */
+    Ready,
+
+    /**
+     * Never Ready again: its creation failed, the process that ran its page ended, or it was
+     * destroyed. To show web content again, destroy it and create another.
+     */
+    Gone,
 }
 
 enum class WebFocusDirection { Next, Previous, Programmatic }
@@ -102,8 +133,15 @@ enum class WebFocusDirection { Next, Previous, Programmatic }
 enum class NavigationDecision { Allow, Deny }
 
 interface WebViewListener {
+    /**
+     * The view became [state] by itself, before the event that made it so: Ready before
+     * [onReady], Gone before [onFailed] or [onProcessGone]. [WebView.destroy] reports nothing.
+     */
+    fun onStateChanged(state: WebViewState) {}
+
     fun onReady(view: WebView) {}
 
+    /** Creation failed: the view is [WebViewState.Gone]. */
     fun onFailed(reason: String) {}
 
     /** Asked before every navigation, synchronously. */
@@ -123,7 +161,10 @@ interface WebViewListener {
     /** Tab went past the page's last focusable element, or Shift+Tab past its first. */
     fun onFocusLeaving(direction: WebFocusDirection) {}
 
-    /** The web content process ended; the view shows nothing until it is loaded again. */
+    /**
+     * The process that ran the page ended, or stopped answering: the view is
+     * [WebViewState.Gone] and shows nothing. Destroy it, and create another to show the page again.
+     */
     fun onProcessGone(reason: String) {}
 }
 

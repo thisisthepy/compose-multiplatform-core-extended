@@ -19,6 +19,17 @@ adds: the window modules, the design systems, the skiko scripts and the packagin
 
 ### Window modules (`org.thisisthepy.compose.window`)
 
+- **Feature.** A webview says whether it takes calls: `WebView.state` is `WebViewState.Creating`,
+  `Ready` or `Gone`, and `WebViewListener.onStateChanged` reports each change before `onReady`,
+  `onFailed` or `onProcessGone`. Calls other than `focus` and `destroy` do nothing unless Ready,
+  and `evaluateJavaScript` then fails at once; a script still running when the page's process
+  ends fails with why. A view whose process ended is Gone for good on every system: destroy it
+  and create another. WebView2 no longer reports an iframe's, the GPU's or a helper process's
+  ending as `onProcessGone`, since the page stays. A `focus` asked for while Creating is done once
+  the view is Ready, after `onReady`; `focus(Next)` and `focus(Previous)` put the page's first or
+  last element in focus on every system. `WebView` has a new member, `state`: an implementation
+  outside the fork adds it. See `window/docs/webview-host.md` §4.1 and §5. (#360)
+
 - **Feature.** A trackpad scroll is a pan with a lift: the macOS windows (Kotlin/Native and
   GraalVM) and the Windows window send `WindowEvent.PAN_START`, `PAN_MOVE` and `PAN_END` (25, 26,
   27) instead of `SCROLL`, and the scene hands them to Compose as `PanStart`, `PanMove` and

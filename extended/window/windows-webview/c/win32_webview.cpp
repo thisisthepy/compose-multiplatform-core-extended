@@ -511,14 +511,17 @@ void listen(dxc_webview *view) {
             [view](ICoreWebView2 *, ICoreWebView2ProcessFailedEventArgs *args) -> HRESULT {
                 COREWEBVIEW2_PROCESS_FAILED_KIND kind = COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED;
                 args->get_ProcessFailedKind(&kind);
-                const char *text = "a WebView2 process ended";
+                // Only the kinds that take the page with them: an iframe's render process and the
+                // GPU, utility and sandbox helper processes are restarted by WebView2 with the
+                // page still showing, so they leave the view Ready (webview-host.md §4.1).
+                const char *text = nullptr;
                 switch (kind) {
                     case COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED: text = "the browser process ended"; break;
                     case COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED: text = "the web content process ended"; break;
                     case COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE: text = "the web content process stopped answering"; break;
                     default: break;
                 }
-                emit_simple(view, DXC_WEBVIEW_PROCESS_GONE, nullptr, text, 0);
+                if (text) emit_simple(view, DXC_WEBVIEW_PROCESS_GONE, nullptr, text, 0);
                 return S_OK;
             }).Get(),
         &token);
