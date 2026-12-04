@@ -19,6 +19,11 @@
 
 ### 창 모듈 (`org.thisisthepy.compose.window`)
 
+- **기능.** macOS 창이 CSS cursor 키워드로 포인터를 정합니다 (#301). Kotlin/Native 의
+  `MacosWindow.setCursorShape(CursorShape)` 와 GraalVM 의 `setPointerShape(CursorShape)`
+  (C `dxc_native_set_cursor_appkit`) 가 `CursorShape.appKit` 이 가리키는 `NSCursor` 를 씁니다. 세로 I-beam,
+  컨텍스트 메뉴, 드래그 복사와 링크, 금지, 한쪽 방향 크기 조절까지 포함하고, `None` 이면 포인터를 숨깁니다.
+  여섯 모양의 `setPointerShape(Int)` 는 그대로입니다.
 - **기능.** Windows 창이 보이지 않게 된 때를 알립니다. 최소화되거나 세션이 잠기면
   `WindowEvent.WINDOW_HIDDEN`, 복원·최대화되고 잠금이 풀리면 `WindowEvent.WINDOW_SHOWN` 이 오고, 이유
   (`HIDDEN_MINIMISED`, `HIDDEN_SESSION_LOCKED`)는 `keyCode` 에 담깁니다. Kotlin/Native 와 GraalVM 창 모두 같은
