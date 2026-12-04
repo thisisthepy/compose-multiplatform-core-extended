@@ -123,8 +123,11 @@ data class WebViewConfig(
 )
 
 interface WebView {
-    /** The view to attach with NativeViews.attach: NSView*, HWND or X window id. 0 until ready. */
+    /** The view to attach with NativeViews.attach: NSView*, HWND or X window id. 0 unless Ready. */
     val handle: Long
+
+    /** Creating, Ready or Gone (§4.1). Calls other than focus and destroy do nothing unless Ready. */
+    val state: WebViewState
 
     fun loadUrl(url: String)
     fun loadHtml(html: String, baseUrl: String? = null)
@@ -138,14 +141,17 @@ interface WebView {
 
     fun setZoom(factor: Double)
 
-    /** Focus inside the view, for Tab into it from the scene (§5). */
+    /** Focus inside the view, for Tab into it from the scene (§5). Kept while Creating (§4.1). */
     fun focus(direction: WebFocusDirection = WebFocusDirection.Programmatic)
 
     /** Takes the view down. The caller detaches it from NativeViews first. */
     fun destroy()
 }
 
+enum class WebViewState { Creating, Ready, Gone }
+
 interface WebViewListener {
+    fun onStateChanged(state: WebViewState) {}     // every change the view makes itself (§4.1)
     fun onReady(view: WebView) {}
     fun onFailed(reason: String) {}
     fun onNavigationStarting(url: String, isMainFrame: Boolean, userInitiated: Boolean): NavigationDecision =
@@ -155,7 +161,7 @@ interface WebViewListener {
     fun onTitleChanged(title: String) {}
     fun onMessage(json: String) {}                 // page → host (§6.3)
     fun onFocusLeaving(direction: WebFocusDirection) {}   // Tab past the last element (§5)
-    fun onProcessGone(reason: String) {}           // web content process crashed or was killed
+    fun onProcessGone(reason: String) {}           // the page's process ended: Gone (§4.1)
 }
 
 /**
@@ -209,6 +215,47 @@ What the widget layer does with it:
 2. Each layout pass calls `setFrameAndVisibleRegion`, as the `NativeView` node already does.
 3. On dispose, it calls `detach`, then `destroy`.
 
+### 4.1 Readiness
+
+A view is in one of three states, `WebView.state`. It starts in **Creating** and only moves
+forward:
+
+```
+Creating ──READY──▶ Ready ──PROCESS_GONE──▶ Gone
+    │                 │                       ▲
+    └────FAILED───────┼───────────────────────┤
+                      └──────destroy()────────┘   (destroy() from Creating too)
+```
+
+- **Creating:** from `create` until the backend reports `DXC_WEBVIEW_READY` or
+  `DXC_WEBVIEW_FAILED`, always after `create` returns.
+- **Ready:** the view is made and takes calls. `handle` is the view to attach.
+- **Gone:** the view will never be Ready again. Its creation failed (`onFailed`), the process that
+  ran its page ended (`onProcessGone`), or the caller destroyed it. To show web content again the
+  widget destroys it, if it has not, and creates another. A view that is Gone is never made Ready
+  again in place, because not every system can do that: Android's WebView is unusable after
+  `onRenderProcessGone`, and WebView2's controller is dead after its browser process exits.
+
+Each change the view makes itself is reported by `onStateChanged`, then by the event that caused
+it: `onStateChanged(Ready)` then `onReady`, `onStateChanged(Gone)` then `onFailed` or
+`onProcessGone`. `destroy` reports nothing, since no callback comes after it, and `state` reads
+Gone after it.
+
+What each call does in each state:
+
+| Call | Creating | Ready | Gone |
+|---|---|---|---|
+| `handle` | 0 | the view | 0 |
+| `loadUrl`, `loadHtml`, `reload`, `stop`, `goBack`, `goForward`, `postMessage`, `setZoom` | nothing | done | nothing |
+| `evaluateJavaScript` | `onResult` fails at once | run; its result comes later | `onResult` fails at once |
+| `focus(direction)` | kept, the last one wins, and done once Ready (§5) | done | nothing |
+| `destroy` | the view goes | the view goes | the view goes, if it has not |
+
+A script still running when the view becomes Gone fails then, with why, and its result from the
+system, if one comes later, is dropped. The first page (`url` or `html`) loads right after
+`onReady`. A load asked for while Creating is not kept: the config's `url` or `html` is the
+first page.
+
 ## 5. Focus, keyboard and IME
 
 - **The OS webview owns text input inside the page**, IME composition included. Nothing of the
@@ -218,6 +265,30 @@ What the widget layer does with it:
   `NATIVE_VIEW_FOCUS_IN`, and the widget moves Compose focus to its node. Focus moving elsewhere
   gives `NATIVE_VIEW_FOCUS_OUT`. When Compose focus moves onto the node (Tab from the previous
   focusable), the widget calls `NativeViews.focus(slot)` and `WebView.focus(Next)`.
+- **Tab into the page** goes to its first element with `focus(Next)`, and Shift+Tab to its last
+  with `focus(Previous)`; `focus(Programmatic)` gives the view the keyboard and leaves the page's
+  own focus where it was. On every system the host does it in two steps, in this order:
+  1. the backend's `dxc_webview_focus(direction)` gives the view the system's keyboard focus,
+     and moves it to the first or last element where the system can:
+
+     | System | Keyboard focus | First or last element |
+     |---|---|---|
+     | WebView2 | `MoveFocus(NEXT / PREVIOUS / PROGRAMMATIC)` on the controller | WebView2's own, from the reason |
+     | WKWebView, macOS | `makeFirstResponder:` the WKWebView | the bridge script only |
+     | WKWebView, iOS | `becomeFirstResponder` | the bridge script only |
+     | WebKitGTK | XEmbed `FOCUS_IN` with `FIRST` / `LAST`, then `gtk_widget_child_focus` (`TAB_FORWARD` / `TAB_BACKWARD`) on the plug | WebKitGTK's own, from the direction |
+     | Android | `requestFocus(FOCUS_DOWN / FOCUS_UP)` | the bridge script |
+
+  2. the §6.6 script focuses the page's first element, or its last, for `Next` and `Previous`.
+     It is the same on every system, so the element is the same everywhere, whether or not the
+     system already chose it.
+
+  Compose focus can reach the node before the view is Ready (Tab onto a webview still being
+  made). The host keeps that `focus` and does it right after `onReady`, once the widget has
+  attached the view, and after the first page starts loading. The page's first or last element
+  is then the loading page's; if the document is replaced before it has one, the page keeps
+  the keyboard and the next Tab starts from its start (Shift+Tab from its end), as a browser's
+  does.
 - **Tab out of the page** at its last (or, with Shift, first) element calls `onFocusLeaving`,
   and the widget moves Compose focus on. The backends:
   - WebView2 raises `MoveFocusRequested`;
@@ -309,7 +380,11 @@ exceptions or RTTI like windows-shared's `win32_dcomp.cpp`, with its surface in
 - **Focus and keys:** `MoveFocus` (`Programmatic`, `Next` to the first element, `Previous` to
   the last); Tab out through the §6.6 script; `AcceleratorKeyPressed` with the widget that
   routes shortcuts.
-- **Process crash:** `ProcessFailed`.
+- **Process crash:** `ProcessFailed`, for the kinds that take the page with them: the browser
+  process exited, the page's render process exited, or it stopped answering. The view is then
+  Gone (§4.1). The other kinds (an iframe's render process, the GPU, utility and sandbox helper
+  processes) leave the page showing, since WebView2 restarts those itself, and are not
+  reported.
 - **Profile:** the user data folder is `profileDirectory`, or `%TEMP%\dxc-webview-<pid>-<schemes>`,
   one per set of custom schemes. WebView2 shares a folder only between environments with the same
   options, and the schemes are options, so views with other schemes get another folder; views with
@@ -435,7 +510,8 @@ taken from any page's main frame, so focus can leave a page that is not the appl
 - **One webview per widget.** Several can share a profile (`profileDirectory`).
 - **Hidden** (`setVisible(false)`, for example a tab that is not selected): the view keeps its
   page and state. **Detached and destroyed** when the widget leaves the composition.
-- **Process crash:** `onProcessGone`. The widget shows its fallback and can recreate.
+- **Process crash:** `onProcessGone`, and the view is Gone (§4.1). The widget shows its
+  fallback, destroys the view and can create another.
 
 ## 8. Security
 
@@ -460,7 +536,11 @@ with `libwebkit2gtk-4.1` installed), checking:
   - a screenshot with the view placed at a frame, clipped by a scroll container, with a menu
     hole cut out;
   - the same frame after a DPI change (Windows).
-- **Focus:** focus in by click and by Tab, and out by Tab (`onFocusLeaving`).
+- **Focus:** focus in by click and by Tab from both directions (`focus(Next)` to the first
+  element, `focus(Previous)` to the last), and out by Tab (`onFocusLeaving`).
+- **Readiness:** Creating until `onReady`, then Ready; Gone after `destroy`. Common's
+  `NativeWebViewHostTest` plays every transition (failure and the process ending too) and every
+  call in every state, and a focus asked for while Creating.
 - **Shortcuts:** a shortcut (Ctrl/Cmd+W) reaches the application while the page has focus.
 - **Unavailable:** runtime missing → `availability` says so and `create` fails cleanly (Windows:
   a `runtimeDirectory` that holds no runtime fails creation later, not inside `create`, since a
@@ -468,7 +548,8 @@ with `libwebkit2gtk-4.1` installed), checking:
 
 macOS: `apple-webview/test@macos/AppleWebViewMacosTest.kt` (load, JavaScript values as JSON,
 messages both ways, the bridge off for a foreign page, a custom scheme answered from another
-thread, a cancelled request, a denied navigation, focus and Tab out, destroy) and the placement
+thread, a cancelled request, a denied navigation, the state from Creating to Ready to Gone,
+focus in from both directions, a focus asked for while Creating, Tab out, destroy) and the placement
 probe `a_web_view_is_placed_and_cut_by_a_hole_like_any_view` in `native/macos`'s
 `NativeViewSlotTest`. Shortcuts reach the window first through `performKeyEquivalent`, which the
 window already handles; their probe comes with the widget that routes them.
@@ -477,14 +558,16 @@ Windows: `windows-webview/c/test/win32_webview_probe.c` against the runtime on `
 and `windows-2025` (the runtime found; a missing runtime failing later, not inside `create`; a
 page from a base URL with its title and message; JSON values and a thrown error; the user agent
 suffix; the view placed where its host window is, by screen pixels; a custom scheme answered
-from another thread, once; a cancelled request; a denied navigation; destroy), and
+from another thread, once; a cancelled request; a denied navigation; `MoveFocus` putting the
+page's first element in focus for 1 and its last for 2; destroy), and
 `WindowsWebViewHostTest` for the Kotlin layer (`.github/workflows/extended-window-windows-webview.yml`).
 
 Linux: `linux-webview/test/c/x11_webview_probe.c` against Ubuntu 24.04's WebKitGTK under Xvfb
 (the library found; a page from a base URL with its title and message; JSON values, undefined
 and a thrown error; the user agent suffix; the plug, reparented as a slot does it, showing the
 page where it is put, by pixels; a custom scheme answered from another thread, once; a
-cancelled request; a denied navigation; destroy), `LinuxWebViewHostTest`, and common's
+cancelled request; a denied navigation; the XEmbed focus putting the page's first element in
+focus for 1 and its last for 2; destroy), `LinuxWebViewHostTest`, and common's
 `NativeWebViewHostTest` for the layer both systems share
 (`.github/workflows/extended-window-linux-webview.yml`).
 

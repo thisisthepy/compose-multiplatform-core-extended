@@ -43,7 +43,10 @@ enum {
     DXC_WEBVIEW_BRIDGE = 6,
     // Tab left the view: `success` 1 for next, 0 for previous.
     DXC_WEBVIEW_FOCUS_LEAVING = 7,
-    // A web content process ended: `text` says how.
+    // The process that ran the page ended or stopped answering, taking the page with it: `text`
+    // says how. The view never comes back; the caller destroys it (webview-host.md §4.1). A
+    // process the system restarts by itself with the page still showing (an iframe's, the
+    // GPU's) is not reported.
     DXC_WEBVIEW_PROCESS_GONE = 8,
     // A custom-scheme request, answered with dxc_webview_respond or dxc_webview_fail under
     // `id`: `url`, `method`, `headers` ("Name: value" lines joined by "\n"), `body` of
@@ -155,7 +158,9 @@ int32_t dxc_webview_source(dxc_webview *view, char *text, int32_t capacity);
 // asks for no answer.
 void dxc_webview_evaluate(dxc_webview *view, const char *script, int64_t id);
 void dxc_webview_set_zoom(dxc_webview *view, double factor);
-// Keyboard focus into the view: 0 programmatic, 1 toward its first element, 2 its last.
+// Keyboard focus into the view: 0 programmatic, 1 toward its first element, 2 its last. The
+// view takes the system's keyboard focus; the element is the system's where it chooses one
+// from the direction (WebView2, WebKitGTK), and the bridge script's after this on every system.
 void dxc_webview_focus(dxc_webview *view, int32_t direction);
 
 // Answers the custom-scheme request `id`. From any thread; once; dropped after
