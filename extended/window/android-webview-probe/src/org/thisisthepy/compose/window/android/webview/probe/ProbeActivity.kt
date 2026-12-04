@@ -14,9 +14,11 @@ import org.thisisthepy.compose.window.WebResourceReply
 import org.thisisthepy.compose.window.WebView as HostWebView
 import org.thisisthepy.compose.window.WebViewAvailability
 import org.thisisthepy.compose.window.WebViewConfig
+import org.thisisthepy.compose.window.WebViewFolder
 import org.thisisthepy.compose.window.WebViewListener
 import org.thisisthepy.compose.window.NavigationDecision
 import org.thisisthepy.compose.window.android.webview.AndroidWebViewHost
+import java.io.File
 
 /**
  * The §9 probes of docs/webview-host.md for Android, on the device's WebView: the WebView is
@@ -26,7 +28,8 @@ import org.thisisthepy.compose.window.android.webview.AndroidWebViewHost
  * a request the page gave up on is cancelled; a denied navigation does not happen; window.open
  * from script and a target=_blank link each ask for a new window with their URL and open none, and
  * a bare window.open() opens none and asks for nothing;
- * destroy.
+ * destroy; a page outside the allowed origins does not reach the host and one inside does; a local
+ * folder is served at its origin, a folder, a missing file and a path above it answered 404.
  *
  * Each check writes "webview probe: ..." to logcat under DxcWebViewProbe, and the last line is
  * "webview probe: ok" or "webview probe: N failed".
@@ -289,8 +292,84 @@ class ProbeActivity : Activity() {
         view!!.destroy()
         check(host.viewOf(handle) == null, "the WebView outlived destroy")
         check(view!!.handle == 0L, "a handle after destroy")
-        log(if (failures == 0) "ok" else "$failures failed")
-        finish()
+        allowedOrigins()
+    }
+
+    /** Makes another view with [config], placed as the first was, and waits for its first page. */
+    private fun another(config: WebViewConfig, next: () -> Unit) {
+        ready = false
+        loads = 0
+        message = ""
+        view = host.create(config, listener)
+        waitFor("ready", done = { ready }) {
+            frame.addView(host.viewOf(view!!.handle), FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 600))
+            waitFor("the first page", done = { loads >= 1 }) { next() }
+        }
+    }
+
+    private fun takeDown() {
+        frame.removeAllViews()
+        view!!.destroy()
+    }
+
+    /** A page outside allowedOrigins does not reach the host, though its scheme is the application's. */
+    private fun allowedOrigins() {
+        val page = "<!doctype html><script>window.darkpyonix.postMessage('hello');</script>"
+        another(WebViewConfig(html = page, baseUrl = "app://probe/", schemes = mapOf("app" to handler), allowedOrigins = setOf("app://other"))) {
+            main.postDelayed({
+                check(message.isEmpty(), "a page outside the allowed origins said '$message'")
+                val before = loads
+                view!!.loadHtml(page, "app://other/")
+                waitFor("the allowed page's message", seconds = 10.0, done = { loads > before && message.isNotEmpty() }) {
+                    check(message == "\"hello\"", "the allowed page's message: '$message'")
+                    takeDown()
+                    folder()
+                }
+            }, 1000)
+        }
+    }
+
+    /** Evaluates [script] until its value is not null, for a value a promise sets later. */
+    private fun settled(script: String, next: (String?) -> Unit) {
+        val end = SystemClock.uptimeMillis() + 10_000
+        fun again() {
+            eval(script) { value ->
+                if (value.getOrNull() == "null" && SystemClock.uptimeMillis() < end) main.postDelayed(::again, 100) else next(value.getOrNull())
+            }
+        }
+        again()
+    }
+
+    /** A local folder at its origin: its files, and 404 for a folder, nothing, or anything above it. */
+    private fun folder() {
+        val dir = File(cacheDir, "probe-folder").apply { deleteRecursively() }
+        File(dir, "site/sub").mkdirs()
+        File(dir, "site/index.html").writeText("<!doctype html><title>Folder</title><p id=p>from the folder</p>")
+        File(dir, "site/sub/a.txt").writeText("a")
+        File(dir, "secret.txt").writeText("secret")
+        another(WebViewConfig(url = "site://app/", folder = WebViewFolder(File(dir, "site").path, "site://app"))) {
+            eval("document.getElementById('p').textContent") { text ->
+                check(text.getOrNull() == "\"from the folder\"", "the folder's page says $text")
+                val cases = listOf("sub/a.txt" to "\"200 a\"", "sub" to "\"404 \"", "missing.txt" to "\"404 \"", "..%5Csecret.txt" to "\"404 \"")
+                fun case(i: Int) {
+                    if (i == cases.size) {
+                        takeDown()
+                        dir.deleteRecursively()
+                        log(if (failures == 0) "ok" else "$failures failed")
+                        finish()
+                        return
+                    }
+                    val (path, expected) = cases[i]
+                    eval("window.__s = null; fetch('$path').then(r => r.text().then(t => window.__s = r.status + ' ' + t), e => window.__s = 'error ' + e); 0") {
+                        settled("window.__s") { value ->
+                            check(value == expected, "$path was answered $value")
+                            case(i + 1)
+                        }
+                    }
+                }
+                case(0)
+            }
+        }
     }
 
     private companion object {

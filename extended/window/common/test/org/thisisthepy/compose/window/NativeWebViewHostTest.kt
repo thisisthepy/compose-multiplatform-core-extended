@@ -35,6 +35,9 @@ class NativeWebViewHostTest {
         override fun respond(id: Long, status: Int, headers: String, body: ByteArray) {
             calls += "respond $id $status [$headers] ${body.decodeToString()}"
         }
+        override fun respondFile(id: Long, status: Int, headers: String, path: String) {
+            calls += "file $id $status [$headers] $path"
+        }
         override fun fail(id: Long) { calls += "fail $id" }
         override fun destroy() { calls += "destroy" }
     }
@@ -157,6 +160,68 @@ class NativeWebViewHostTest {
         backend.native.source = "https://ide.local/workbench"
         view.postMessage("{\"n\":1}")
         assertEquals("evaluate 0 window.darkpyonix && window.darkpyonix.__receive(\"{\\\"n\\\":1}\");", backend.native.calls.last())
+    }
+
+    @Test
+    fun withAllowedOriginsOnlyTheirPagesTalkToTheHost() {
+        val (backend, view, heard) = make(
+            WebViewConfig(url = "https://ide.local/", schemes = mapOf("app" to failing), allowedOrigins = setOf("https://ide.example")),
+        )
+        backend.say(NativeWebViewEvent.READY, handle = 1)
+        // Neither the URL the application loaded nor its custom scheme is allowed by being one.
+        backend.say(NativeWebViewEvent.BRIDGE, url = "https://ide.local/", text = "m1")
+        backend.say(NativeWebViewEvent.BRIDGE, url = "app://x/page", text = "m2")
+        backend.say(NativeWebViewEvent.BRIDGE, url = "https://ide.example/workbench", text = "m3")
+        // Tab out is not a message: it comes from any page.
+        backend.say(NativeWebViewEvent.BRIDGE, url = "https://ide.local/", text = "fprevious")
+        assertEquals(listOf("ready", "message 3", "leaving Previous"), heard.events)
+
+        backend.native.source = "https://ide.local/"
+        view.postMessage("{\"secret\":1}")
+        assertTrue(backend.native.calls.none { it.startsWith("evaluate 0") })
+        backend.native.source = "https://ide.example/"
+        view.postMessage("1")
+        assertEquals("evaluate 0 ${WebViewBridge.deliverScript("1")}", backend.native.calls.last())
+    }
+
+    @Test
+    fun aFolderIsAnsweredByPathThroughTheC() {
+        val (backend, _, heard) = make(WebViewConfig(url = "site://app/", folder = WebViewFolder("/srv/site", "site://app"), schemes = mapOf("app" to failing)))
+        assertEquals(listOf("app", "site"), backend.settings!!.schemes)
+        backend.say(NativeWebViewEvent.READY, handle = 1)
+        assertEquals("navigate site://app/", backend.native.calls.last())
+        fun ask(id: Long, url: String, method: String = "GET") =
+            backend.sink!!.event(NativeWebViewEvent(NativeWebViewEvent.RESOURCE, id = id, url = url, method = method))
+        ask(1, "site://app/")
+        ask(2, "site://app/js/main.js?v=1")
+        ask(3, "site://app/../secret")
+        ask(4, "site://other/x")
+        ask(5, "site://app/form", method = "POST")
+        assertEquals(
+            listOf(
+                "file 1 200 [Content-Type: text/html; charset=utf-8] /srv/site/index.html",
+                "file 2 200 [Content-Type: text/javascript; charset=utf-8] /srv/site/js/main.js",
+                "respond 3 404 [] ",
+                "respond 4 404 [] ",
+                "respond 5 405 [Allow: GET] ",
+            ),
+            backend.native.calls.drop(1),
+        )
+        // The folder is the application's own by default, so its pages talk to the host.
+        backend.say(NativeWebViewEvent.BRIDGE, url = "site://app/index.html", text = "m1")
+        assertEquals(listOf("ready", "message 1"), heard.events)
+    }
+
+    @Test
+    fun aFoldersPagesTalkToTheHostOnlyIfAllowedWhenTheOriginsAreNamed() {
+        val (backend, _, heard) = make(
+            WebViewConfig(folder = WebViewFolder("/srv/site", "site://app"), allowedOrigins = setOf("site://other")),
+        )
+        backend.say(NativeWebViewEvent.READY, handle = 1)
+        backend.sink!!.event(NativeWebViewEvent(NativeWebViewEvent.RESOURCE, id = 1, url = "site://app/a.css", method = "GET"))
+        assertEquals("file 1 200 [Content-Type: text/css; charset=utf-8] /srv/site/a.css", backend.native.calls.last())
+        backend.say(NativeWebViewEvent.BRIDGE, url = "site://app/", text = "m1")
+        assertEquals(listOf("ready"), heard.events)
     }
 
     @Test

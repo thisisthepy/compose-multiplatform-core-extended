@@ -1,8 +1,8 @@
 // The §9 probes of extended/window/docs/webview-host.md for the WebKitGTK backend, against the
 // real library under an X server: the library is found; a page loads from a base URL and posts
 // to the host; scripts return their value as JSON and a thrown error as a failure; the user
-// agent suffix; a custom scheme is answered from another thread and a request the page gave up
-// on is cancelled; a denied navigation does not happen; the plug, reparented into a window as a
+// agent suffix; a custom scheme is answered from another thread, a file by its path and a
+// folder or nothing as 404, and a request the page gave up on is cancelled; a denied navigation does not happen; the plug, reparented into a window as a
 // native view slot does it, shows the page where it is put; destroy.
 //
 // Built with cc against ../../cinterop/include/x11_webview.c and -lX11 -ldl -lpthread. Prints
@@ -144,6 +144,17 @@ static const char *eval(const char *script, int *ok) {
     return last_script;
 }
 
+// Evaluates `script` until its value is not null, for a value a promise sets later.
+static const char *eval_settled(const char *script, int *ok) {
+    double end = now_seconds() + 10;
+    const char *value = eval(script, ok);
+    while (*ok == 1 && strcmp(value, "null") == 0 && now_seconds() < end) {
+        pump_until(never, 0.1);
+        value = eval(script, ok);
+    }
+    return value;
+}
+
 static void wait_loads(int more) {
     target_loads = loads_ok + loads_failed + more;
     if (!pump_until(loaded, 30)) printf("webview probe: no load finished in 30 s\n");
@@ -248,6 +259,38 @@ int main(void) {
     pthread_join(thread, NULL);
     value = eval("document.getElementById('p').textContent", &ok);
     CHECK(ok == 1 && strcmp(value, "\"from the handler\"") == 0, "the served page says %d '%s'", ok, value);
+
+    // A file answered by its path (a folder's, WebViewFolder); a folder, or a path with nothing
+    // there, is answered 404 with no listing.
+    char folder[] = "/tmp/dxc-webview-probe-XXXXXX", file[128], missing[128];
+    CHECK(mkdtemp(folder) != NULL, "no temporary folder");
+    snprintf(file, sizeof file, "%s/hello.txt", folder);
+    snprintf(missing, sizeof missing, "%s/missing.txt", folder);
+    FILE *written = fopen(file, "wb");
+    CHECK(written != NULL, "cannot write %s", file);
+    if (written != NULL) {
+        fputs("from the folder", written);
+        fclose(written);
+    }
+    resource_id = 0;
+    eval("window.__file = null; fetch('app://probe/hello.txt').then(r => r.text())"
+         ".then(t => window.__file = t, e => window.__file = 'error ' + e); 0", &ok);
+    CHECK(pump_until(has_resource, 20), "no request for app://probe/hello.txt");
+    dxc_webview_respond_file(current, resource_id, 200, "Content-Type: text/plain; charset=utf-8", file);
+    value = eval_settled("window.__file", &ok);
+    CHECK(ok == 1 && strcmp(value, "\"from the folder\"") == 0, "the file says %d '%s'", ok, value);
+    const char *not_files[] = {folder, missing};
+    for (int i = 0; i < 2; i++) {
+        resource_id = 0;
+        eval("window.__status = null; fetch('app://probe/not-a-file').then(r => r.text().then(t => window.__status = r.status + ' ' + t.length),"
+             " e => window.__status = 'error ' + e); 0", &ok);
+        CHECK(pump_until(has_resource, 20), "no request for app://probe/not-a-file");
+        dxc_webview_respond_file(current, resource_id, 200, "Content-Type: text/plain", not_files[i]);
+        value = eval_settled("window.__status", &ok);
+        CHECK(ok == 1 && strcmp(value, "\"404 0\"") == 0, "%s was answered %d '%s'", not_files[i], ok, value);
+    }
+    unlink(file);
+    rmdir(folder);
 
     // A request the page gave up on is cancelled, and its late answer dropped.
     resource_id = 0;

@@ -7,6 +7,7 @@ import org.thisisthepy.compose.window.WebResourceReply
 import org.thisisthepy.compose.window.WebView
 import org.thisisthepy.compose.window.WebViewAvailability
 import org.thisisthepy.compose.window.WebViewConfig
+import org.thisisthepy.compose.window.WebViewFolder
 import org.thisisthepy.compose.window.WebViewListener
 import kotlinx.cinterop.interpretObjCPointerOrNull
 import kotlinx.cinterop.toCPointer
@@ -20,10 +21,16 @@ import platform.AppKit.NSWindowStyleMaskTitled
 import platform.Foundation.NSClassFromString
 import platform.Foundation.NSDate
 import platform.Foundation.NSDefaultRunLoopMode
+import platform.Foundation.NSFileManager
 import platform.Foundation.NSMakeRect
 import platform.Foundation.NSRunLoop
+import platform.Foundation.NSString
+import platform.Foundation.NSTemporaryDirectory
+import platform.Foundation.NSUTF8StringEncoding
+import platform.Foundation.NSUUID
 import platform.Foundation.dateWithTimeIntervalSinceNow
 import platform.Foundation.runMode
+import platform.Foundation.writeToFile
 import platform.darwin.DISPATCH_QUEUE_PRIORITY_DEFAULT
 import platform.darwin.dispatch_async
 import platform.darwin.dispatch_get_global_queue
@@ -41,7 +48,8 @@ import kotlin.time.TimeSource
 /**
  * The macOS backend of the webview host, on the system's WebKit in a real window: the §9
  * probes of extended/window/docs/webview-host.md that need no screen capture (load, JavaScript,
- * messages both ways, a custom scheme answered later, navigation, focus, destroy).
+ * messages both ways, allowed origins, a local folder, a custom scheme answered later,
+ * navigation, focus, destroy).
  */
 class AppleWebViewMacosTest {
     private val window = NSWindow(
@@ -185,6 +193,69 @@ class AppleWebViewMacosTest {
         view.postMessage("{\"n\":1}")
         view.eval("1")
         assertTrue(heard.events.none { it.startsWith("message ") }, heard.events.toString())
+    }
+
+    @Test
+    fun aPageOutsideTheAllowedOriginsHasNoBridge() {
+        val failing = WebResourceHandler { _, r -> r.fail() }
+        val (view, heard) = open(
+            WebViewConfig(html = page, baseUrl = "app://test/", schemes = mapOf("app" to failing), allowedOrigins = setOf("app://other")),
+        )
+        // app://test is a custom scheme the application loaded, and still not allowed.
+        view.eval("window.darkpyonix.postMessage({ from: 'test' })")
+        view.postMessage("{\"n\":1}")
+        view.eval("1")
+        assertTrue(heard.events.none { it.startsWith("message ") }, heard.events.toString())
+        // The same page at the allowed origin talks both ways.
+        view.loadHtml(page, baseUrl = "app://other/")
+        pumpUntil("the allowed page") { "loaded app://other/ true" in heard.events }
+        view.postMessage("{\"n\":2}")
+        pumpUntil("the echo") { heard.events.any { it.startsWith("message ") } }
+        assertEquals(listOf("message {\"echo\":{\"n\":2}}"), heard.events.filter { it.startsWith("message ") })
+    }
+
+    private fun write(path: String, text: String) {
+        @Suppress("CAST_NEVER_SUCCEEDS")
+        val written = (text as NSString).writeToFile(path, atomically = true, encoding = NSUTF8StringEncoding, error = null)
+        assertTrue(written, "cannot write $path")
+    }
+
+    @Test
+    fun aFolderIsServedAtItsOriginWithNoListingAndNothingAboveIt() {
+        val temp = NSTemporaryDirectory().trimEnd('/')
+        val dir = "$temp/dxc-webview-folder-${NSUUID().UUIDString}"
+        val files = NSFileManager.defaultManager
+        assertTrue(files.createDirectoryAtPath("$dir/site/sub", withIntermediateDirectories = true, attributes = null, error = null))
+        write("$dir/site/index.html", "<!doctype html><title>Folder</title><p id=p>from the folder</p>")
+        write("$dir/site/sub/a.txt", "a")
+        write("$dir/secret.txt", "secret")
+        try {
+            val (view, heard) = open(WebViewConfig(url = "site://app/", folder = WebViewFolder("$dir/site", "site://app")))
+            assertTrue("loaded site://app/ true" in heard.events, heard.events.toString())
+            assertEquals("\"from the folder\"", view.eval("document.getElementById('p').textContent").getOrThrow())
+            fun fetched(path: String, method: String = "GET"): String {
+                view.eval(
+                    "window.__s = null; fetch('$path', { method: '$method' })" +
+                        ".then(r => r.text().then(t => window.__s = r.status + ' ' + t), e => window.__s = 'error ' + e); 0",
+                )
+                var value = "null"
+                pumpUntil("the answer for $path") {
+                    value = view.eval("window.__s").getOrThrow()
+                    value != "null"
+                }
+                return value
+            }
+            assertEquals("\"200 a\"", fetched("sub/a.txt"))
+            assertEquals("\"404 \"", fetched("sub"), "a folder has no listing")
+            assertEquals("\"404 \"", fetched("missing.txt"))
+            assertEquals("\"404 \"", fetched("..%5Csecret.txt"))
+            assertEquals("\"405 \"", fetched("sub/a.txt", method = "POST"))
+            // The folder is a custom scheme of the application's: its page talks to the host.
+            view.eval("window.darkpyonix.postMessage('folder')")
+            pumpUntil("the folder's message") { "message \"folder\"" in heard.events }
+        } finally {
+            files.removeItemAtPath(dir, error = null)
+        }
     }
 
     @Test

@@ -5,6 +5,7 @@ import org.thisisthepy.compose.window.NativeWebViewCalls
 import org.thisisthepy.compose.window.NativeWebViewSettings
 import org.thisisthepy.compose.window.NativeWebViewSink
 import org.thisisthepy.compose.window.WebViewConfig
+import org.thisisthepy.compose.window.WebViewFolder
 import org.thisisthepy.compose.window.WebViewListener
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -38,5 +39,14 @@ class LinuxWebViewHostTest {
         host.pump()
         assertEquals(0, host.pollDescriptors().first.size)
         assertEquals(-1, host.pollDescriptors().second)
+    }
+
+    @Test
+    fun a_folder_is_served_through_a_custom_scheme_of_the_c() {
+        val backend = Recording()
+        val config = WebViewConfig(folder = WebViewFolder("/srv/site", "site://app"))
+        assertFailsWith<IllegalArgumentException> { LinuxWebViewHost(1, backend).create(config, object : WebViewListener {}) }
+        // Its files are answered with dxc_webview_respond_file (c/test probe), its rule is common's.
+        assertEquals(listOf("site"), backend.settings!!.schemes)
     }
 }

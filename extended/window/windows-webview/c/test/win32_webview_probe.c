@@ -1,7 +1,8 @@
 // The §9 probes of extended/window/docs/webview-host.md for the WebView2 backend, against the
 // real runtime in a real window: the runtime is found; a page loads from a base URL and posts
 // to the host; scripts return their value as JSON and a thrown error as a failure; a custom
-// scheme is answered from another thread and a request the page gave up on is cancelled; a
+// scheme is answered from another thread, a file by its path and a folder or nothing as 404, and a
+// request the page gave up on is cancelled; a
 // denied navigation does not happen; the view is placed where its host window is; a missing
 // runtime fails creation later, never inside create; destroy takes the host window down.
 //
@@ -120,6 +121,7 @@ static int has_bridge(void) { return last_bridge[0] != 0; }
 static int has_title(void) { return last_title[0] != 0; }
 static int64_t want_cancel = 0;
 static int is_cancelled(void) { return cancelled_id == want_cancel; }
+static int never(void) { return 0; }
 
 static const char *eval(dxc_webview *view, const char *script, int *ok) {
     static int64_t next = 100;
@@ -131,6 +133,17 @@ static const char *eval(dxc_webview *view, const char *script, int *ok) {
     }
     *ok = last_script_ok;
     return last_script;
+}
+
+// Evaluates `script` until its value is not null, for a value a promise sets later.
+static const char *eval_settled(dxc_webview *view, const char *script, int *ok) {
+    ULONGLONG end = GetTickCount64() + 10000;
+    const char *value = eval(view, script, ok);
+    while (*ok == 1 && strcmp(value, "null") == 0 && GetTickCount64() < end) {
+        pump_until(never, 0.1);
+        value = eval(view, script, ok);
+    }
+    return value;
 }
 
 static void wait_loads(int more) {
@@ -282,6 +295,40 @@ int main(void) {
     CloseHandle(thread);
     value = eval(current, "document.getElementById('p').textContent", &ok);
     CHECK(ok == 1 && strcmp(value, "\"from the handler\"") == 0, "the served page says %d '%s'", ok, value);
+
+    // A file answered by its path (a folder's, WebViewFolder); a folder, or a path with nothing
+    // there, is answered 404 with no listing.
+    char temp[MAX_PATH], folder[MAX_PATH], file[MAX_PATH], missing[MAX_PATH];
+    GetTempPathA(MAX_PATH, temp);
+    snprintf(folder, sizeof folder, "%sdxc-webview-probe-%lu", temp, GetCurrentProcessId());
+    CHECK(CreateDirectoryA(folder, NULL) || GetLastError() == ERROR_ALREADY_EXISTS, "no temporary folder");
+    snprintf(file, sizeof file, "%s\\hello.txt", folder);
+    snprintf(missing, sizeof missing, "%s\\missing.txt", folder);
+    FILE *written = fopen(file, "wb");
+    CHECK(written != NULL, "cannot write %s", file);
+    if (written) {
+        fputs("from the folder", written);
+        fclose(written);
+    }
+    resource_id = 0;
+    eval(current, "window.__file = null; fetch('app://probe/hello.txt').then(r => r.text())"
+                  ".then(t => window.__file = t, e => window.__file = 'error ' + e); 0", &ok);
+    CHECK(pump_until(has_resource, 20), "no request for app://probe/hello.txt");
+    dxc_webview_respond_file(current, resource_id, 200, "Content-Type: text/plain; charset=utf-8", file);
+    value = eval_settled(current, "window.__file", &ok);
+    CHECK(ok == 1 && strcmp(value, "\"from the folder\"") == 0, "the file says %d '%s'", ok, value);
+    const char *not_files[] = {folder, missing};
+    for (int i = 0; i < 2; i++) {
+        resource_id = 0;
+        eval(current, "window.__status = null; fetch('app://probe/not-a-file').then(r => r.text().then(t => window.__status = r.status + ' ' + t.length),"
+                      " e => window.__status = 'error ' + e); 0", &ok);
+        CHECK(pump_until(has_resource, 20), "no request for app://probe/not-a-file");
+        dxc_webview_respond_file(current, resource_id, 200, "Content-Type: text/plain", not_files[i]);
+        value = eval_settled(current, "window.__status", &ok);
+        CHECK(ok == 1 && strcmp(value, "\"404 0\"") == 0, "%s was answered %d '%s'", not_files[i], ok, value);
+    }
+    DeleteFileA(file);
+    RemoveDirectoryA(folder);
 
     // A request the page gave up on is cancelled, and its late answer dropped.
     resource_id = 0;
