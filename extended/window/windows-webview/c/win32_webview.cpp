@@ -708,6 +708,47 @@ void post_answer(dxc_webview *view, Answer *a) {
     if (!posted) free_answer(a);
 }
 
+
+// The whole of the regular file at `path` (UTF-8), malloc'd, its size in `*length`; nullptr for
+// anything else. A folder does not open without FILE_FLAG_BACKUP_SEMANTICS, and a device (CON,
+// NUL, a pipe) is refused by its type.
+uint8_t *read_regular_file(const char *path, int64_t *length) {
+    if (!path) return nullptr;
+    wchar_t *w = wide(path);
+    if (!w) return nullptr;
+    HANDLE file = CreateFileW(w, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                              OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    free(w);
+    if (file == INVALID_HANDLE_VALUE) return nullptr;
+    LARGE_INTEGER size;
+    if (GetFileType(file) != FILE_TYPE_DISK || !GetFileSizeEx(file, &size) || size.QuadPart < 0 ||
+        static_cast<unsigned long long>(size.QuadPart) > static_cast<unsigned long long>(SIZE_MAX)) {
+        CloseHandle(file);
+        return nullptr;
+    }
+    size_t total = static_cast<size_t>(size.QuadPart);
+    uint8_t *data = static_cast<uint8_t *>(malloc(total > 0 ? total : 1));
+    if (!data) {
+        CloseHandle(file);
+        return nullptr;
+    }
+    size_t got = 0;
+    while (got < total) {
+        DWORD chunk = total - got > 0x40000000 ? 0x40000000 : static_cast<DWORD>(total - got);
+        DWORD n = 0;
+        if (!ReadFile(file, data + got, chunk, &n, nullptr)) {
+            free(data);
+            CloseHandle(file);
+            return nullptr;
+        }
+        if (n == 0) break;  // the file shrank meanwhile: what is there
+        got += n;
+    }
+    CloseHandle(file);
+    *length = static_cast<int64_t>(got);
+    return data;
+}
+
 }  // namespace
 
 extern "C" {
@@ -954,6 +995,18 @@ void dxc_webview_fail(dxc_webview *view, int64_t id) {
     a->id = id;
     a->failed = 1;
     post_answer(view, a);
+}
+
+void dxc_webview_respond_file(dxc_webview *view, int64_t id, int32_t status, const char *headers,
+                              const char *path) {
+    int64_t length = 0;
+    uint8_t *data = read_regular_file(path, &length);
+    if (!data) {
+        dxc_webview_respond(view, id, 404, "", nullptr, 0);
+        return;
+    }
+    dxc_webview_respond(view, id, status, headers, data, length);
+    free(data);
 }
 
 // The window's message loop runs WebView2: nothing of its own to pump or wait on.

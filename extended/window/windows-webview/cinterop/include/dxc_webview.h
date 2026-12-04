@@ -163,6 +163,13 @@ void dxc_webview_focus(dxc_webview *view, int32_t direction);
 void dxc_webview_respond(dxc_webview *view, int64_t id, int32_t status, const char *headers,
                          const uint8_t *body, int64_t body_length);
 void dxc_webview_fail(dxc_webview *view, int64_t id);
+// Answers the custom-scheme request `id` with the file at `path` (UTF-8), as dxc_webview_respond
+// would with its bytes: `status` and `headers` with the whole file, read by the calling thread.
+// A `path` that is not a regular file this process can read (nothing, a folder, a device, a pipe)
+// is answered 404 with no headers and no body. Which file is the caller's to decide (common's
+// WebViewFolder, docs/webview-host.md §8.2); this only reads it. From any thread; once.
+void dxc_webview_respond_file(dxc_webview *view, int64_t id, int32_t status, const char *headers,
+                              const char *path);
 
 // Takes the view down: every request still waiting is cancelled (and reported), then the view
 // goes. The caller detached it from the native view slots first. No callback comes after this

@@ -41,6 +41,7 @@ import org.thisisthepy.compose.window.windows.webview.c.dxc_webview_load_html
 import org.thisisthepy.compose.window.windows.webview.c.dxc_webview_navigate
 import org.thisisthepy.compose.window.windows.webview.c.dxc_webview_reload
 import org.thisisthepy.compose.window.windows.webview.c.dxc_webview_respond
+import org.thisisthepy.compose.window.windows.webview.c.dxc_webview_respond_file
 import org.thisisthepy.compose.window.windows.webview.c.dxc_webview_set_zoom
 import org.thisisthepy.compose.window.windows.webview.c.dxc_webview_source
 import org.thisisthepy.compose.window.windows.webview.c.dxc_webview_stop
@@ -115,6 +116,9 @@ internal object Win32CWebViewBackend : NativeWebViewBackend {
                 body.usePinned { dxc_webview_respond(view, id, status, headers, it.addressOf(0).reinterpret(), body.size.toLong()) }
             }
         }
+
+        override fun respondFile(id: Long, status: Int, headers: String, path: String) =
+            dxc_webview_respond_file(view, id, status, headers, path)
 
         override fun fail(id: Long) = dxc_webview_fail(view, id)
 

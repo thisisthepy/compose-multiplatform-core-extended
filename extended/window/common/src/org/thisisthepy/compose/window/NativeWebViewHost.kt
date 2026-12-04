@@ -66,6 +66,13 @@ interface NativeWebViewCalls {
     /** From any thread. */
     fun respond(id: Long, status: Int, headers: String, body: ByteArray)
 
+    /**
+     * Answers [id] with the file at [path] (a [WebViewFolder]'s), read by the system's C
+     * (`dxc_webview_respond_file`): its bytes with [status] and [headers], or 404 with no body
+     * when [path] is not a regular file. From any thread.
+     */
+    fun respondFile(id: Long, status: Int, headers: String, path: String)
+
     /** From any thread. */
     fun fail(id: Long)
     fun destroy()
@@ -103,7 +110,7 @@ open class NativeWebViewHost(
         val view = NativeWebView(config, listener)
         val settings = NativeWebViewSettings(
             profileDirectory = config.profileDirectory,
-            schemes = config.schemes.keys.toList(),
+            schemes = config.schemes.keys.toList() + listOfNotNull(config.folder?.scheme),
             scripts = listOf(WebViewBridge.documentStartScript(post)) + config.documentStartScripts,
             devTools = config.devTools,
             userAgentSuffix = config.userAgentSuffix,
@@ -122,7 +129,7 @@ class NativeWebView internal constructor(
     private val listener: WebViewListener,
 ) : WebView, NativeWebViewSink {
     internal var native: NativeWebViewCalls? = null
-    private val origins = WebViewOrigins(config.schemes.keys)
+    private val origins = WebViewOrigins(config.schemes.keys + listOfNotNull(config.folder?.scheme), config.allowedOrigins)
     private var ready = false
     private var destroyed = false
     private var hostHandle = 0L
@@ -181,6 +188,16 @@ class NativeWebView internal constructor(
         val view = native ?: return
         val url = event.url ?: ""
         val scheme = url.substringBefore(':').lowercase()
+        val folder = config.folder
+        if (folder != null && scheme == folder.scheme) {
+            val file = folder.fileFor(url)
+            when {
+                !(event.method ?: "GET").equals("GET", ignoreCase = true) -> view.respond(event.id, 405, "Allow: GET", ByteArray(0))
+                file == null -> view.respond(event.id, 404, "", ByteArray(0))
+                else -> view.respondFile(event.id, 200, "Content-Type: ${WebViewFolder.contentTypeOf(file)}", file)
+            }
+            return
+        }
         val handler = config.schemes[scheme]
         if (handler == null) {
             view.fail(event.id)

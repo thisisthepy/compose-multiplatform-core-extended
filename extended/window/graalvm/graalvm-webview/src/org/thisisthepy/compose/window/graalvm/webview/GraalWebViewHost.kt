@@ -148,6 +148,9 @@ private class GraalView(private val address: Long, private val tag: Long) : Nati
         }
     }
 
+    override fun respondFile(id: Long, status: Int, headers: String, path: String) =
+        withString(headers) { h -> withString(path) { p -> nativeRespondFile(view, id, status, h, p) } }
+
     override fun fail(id: Long) = nativeFail(view, id)
 
     override fun destroy() {
@@ -298,6 +301,9 @@ private external fun nativeFocus(view: PointerBase, direction: Int)
 
 @CFunction("dxc_webview_respond")
 private external fun nativeRespond(view: PointerBase, id: Long, status: Int, headers: CCharPointer, body: CCharPointer, length: Long)
+
+@CFunction("dxc_webview_respond_file")
+private external fun nativeRespondFile(view: PointerBase, id: Long, status: Int, headers: CCharPointer, path: CCharPointer)
 
 @CFunction("dxc_webview_fail")
 private external fun nativeFail(view: PointerBase, id: Long)

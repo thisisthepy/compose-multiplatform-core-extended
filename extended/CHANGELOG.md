@@ -19,6 +19,16 @@ adds: the window modules, the design systems, the skiko scripts and the packagin
 
 ### Window modules (`org.thisisthepy.compose.window`)
 
+- **Feature.** The webview host takes `WebViewConfig.allowedOrigins` (#357): the origins whose
+  pages talk to the host, as `scheme://host[:port]`. A message from any other page never reaches
+  `onMessage`, and `postMessage` sends it nothing. Null, the default, keeps the application's own
+  origins as before; a set is the whole list. A malformed origin fails the config.
+- **Feature.** The webview host serves a local folder, `WebViewConfig.folder =
+  WebViewFolder(path, origin)` (#359), at a custom origin such as `site://app`, never as `file://`:
+  only files under the folder, to GET, with a `Content-Type` from the extension; a folder, a
+  missing file or a path that leaves it is 404, with no listing. The C contract adds
+  `dxc_webview_respond_file`, which every backend and the native image implement, and
+  `NativeWebViewCalls` adds `respondFile`: an implementation of its own must add it.
 - **Feature.** A trackpad scroll is a pan with a lift: the macOS windows (Kotlin/Native and
   GraalVM) and the Windows window send `WindowEvent.PAN_START`, `PAN_MOVE` and `PAN_END` (25, 26,
   27) instead of `SCROLL`, and the scene hands them to Compose as `PanStart`, `PanMove` and

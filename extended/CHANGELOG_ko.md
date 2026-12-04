@@ -19,6 +19,16 @@
 
 ### 창 모듈 (`org.thisisthepy.compose.window`)
 
+- **기능.** 웹뷰 호스트가 `WebViewConfig.allowedOrigins` 를 받습니다 (#357): 호스트와 말을 주고받는
+  페이지의 출처(origin)들로, `scheme://host[:port]` 꼴입니다. 다른 페이지의 메시지는 `onMessage` 에
+  닿지 않고, `postMessage` 도 그 페이지에 아무것도 보내지 않습니다. 기본값 null 은 예전처럼
+  애플리케이션 자신의 출처이고, 집합을 주면 그것이 목록 전부입니다. 형식이 틀린 출처는 config 를
+  만들 때 실패합니다.
+- **기능.** 웹뷰 호스트가 로컬 폴더를 내어줍니다, `WebViewConfig.folder = WebViewFolder(path, origin)`
+  (#359). `file://` 이 아니라 `site://app` 같은 사용자 정의 스킴의 출처에서: 폴더 아래의 파일만, GET
+  에만, 확장자에 따른 `Content-Type` 으로 답하고, 폴더·없는 파일·폴더를 벗어나는 경로는 목록 없이
+  404 입니다. C 계약에 `dxc_webview_respond_file` 이 더해져 모든 백엔드와 네이티브 이미지가 구현하고,
+  `NativeWebViewCalls` 에 `respondFile` 이 더해졌습니다: 직접 구현한 곳은 이것을 더해야 합니다.
 - **기능.** Windows 창이 보이지 않게 된 때를 알립니다. 최소화되거나 세션이 잠기면
   `WindowEvent.WINDOW_HIDDEN`, 복원·최대화되고 잠금이 풀리면 `WindowEvent.WINDOW_SHOWN` 이 오고, 이유
   (`HIDDEN_MINIMISED`, `HIDDEN_SESSION_LOCKED`)는 `keyCode` 에 담깁니다. Kotlin/Native 와 GraalVM 창 모두 같은
