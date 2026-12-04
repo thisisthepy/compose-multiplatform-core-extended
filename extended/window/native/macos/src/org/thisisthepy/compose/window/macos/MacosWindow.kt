@@ -240,6 +240,7 @@ class MacosWindow(
 
     fun describeFrom(elements: List<AccessibleElement>) {
         describesItself = false
+        onElements?.invoke(elements)
         reader.update(elements)
     }
 
@@ -265,6 +266,7 @@ class MacosWindow(
         window.close()
     }
 
+    /** Hears every element list the reader is given, the whole list, each time it changes. */
     var onElements: ((List<AccessibleElement>) -> Unit)? = null
 
     fun listenForReader() {

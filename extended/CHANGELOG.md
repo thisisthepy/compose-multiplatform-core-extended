@@ -19,6 +19,8 @@ adds: the window modules, the design systems, the skiko scripts and the packagin
 
 ### Window modules (`org.thisisthepy.compose.window`)
 
+- **Fix.** The Kotlin/Native macOS window calls `MacosWindow.onElements` again, with the whole
+  element list each time the reader is given one; it had been declared and never called (#228).
 - **Feature.** A trackpad scroll is a pan with a lift: the macOS windows (Kotlin/Native and
   GraalVM) and the Windows window send `WindowEvent.PAN_START`, `PAN_MOVE` and `PAN_END` (25, 26,
   27) instead of `SCROLL`, and the scene hands them to Compose as `PanStart`, `PanMove` and
