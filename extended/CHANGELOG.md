@@ -5,6 +5,28 @@ adds: the window modules, the design systems, the skiko scripts and the packagin
 
 ## Unreleased
 
+### Window modules (`org.thisisthepy.compose.window`)
+
+- **Breaking.** The Windows window has one route, DirectComposition; the GDI route and its
+  `DXC_DCOMP` switch are removed (compose-rust #1175). On the GDI route a size change reached
+  DWM as two updates, the rectangle and then the copy, and about one drag step in a hundred
+  showed a frame of the previous size (compose-rust#926); a DirectComposition step commits its
+  frame and size together. The fork's minimum, Windows 10 1809, has everything the route needs
+  (Windows 8.1). Where DirectComposition cannot be set up, `dxc_native_window_open` now fails
+  with 13 and an error on standard error (`compose-rust: dcomp: error: ...`) instead of opening a
+  GDI window, on the Kotlin/Native and GraalVM paths alike. `DXC_RESIZE_SWAPCHAIN`,
+  `DXC_RESIZE_HIDE_EARLY`, `DXC_SURFACE_RETURN` and `DXC_PREDRAW_FLUSH`, which named the GDI
+  route's swapchain child, are gone too. The resize probe's gates the GDI route had (the bounds
+  judge, the judged drags at 2 %, every drag settling within 2 px) are now DirectComposition's.
+
+- **Change.** A size change that only grows (a maximise) outside a drag has one way to the
+  screen on the DirectComposition route: its frame, drawn ahead, is committed in `WM_SIZE` after
+  the rectangle. #320 measured three more timings (run 45939620888, 24 maximises each): a commit
+  before the rectangle was cut by the old one on every maximise on both runners, and a
+  composition's wait before the commit (16 + 2 wrong of 24 on windows-2025) was no better than
+  none (19 of 24). None of them is kept, and no variable selects one. A maximise on
+  windows-2025 still shows a wrong frame now and then (#319).
+
 ### Base and coordinates
 
 - **Change.** The fork is on JetBrains' `v1.13.0-rc01` (Jetpack Compose 1.12.0-beta01 sources,

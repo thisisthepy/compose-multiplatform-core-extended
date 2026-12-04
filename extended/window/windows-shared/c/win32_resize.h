@@ -135,13 +135,12 @@ static int dxc_resize_draw_here(const struct dxc_resize *resize) {
  * size given outside a drag (maximise, restore, a snap, any SetWindowPos) is applied to
  * the window first and reaches WM_SIZE only afterwards, and whatever WM_SIZE then draws
  * takes as long as a frame takes. For that long DWM can compose the new rectangle with
- * the picture drawn for the old one: the swapchain's child window keeps its old size and
- * is cut by the new rectangle, or the window's own surface keeps its old pixels in the
- * top left. Drawing the frame here, before the rectangle changes, leaves WM_SIZE only the
- * copy, which is short enough to land before DWM composes again.
+ * the picture drawn for the old one, cut by the new rectangle. Drawing the frame here,
+ * before the rectangle changes, leaves WM_SIZE only the commit, which is short enough to
+ * land before DWM composes again.
  *
  * Only where the frame can be drawn on the CPU (raster: the renderer draws resize frames
- * into the bitmap the window copies), only outside a drag (the drag draws in WM_SIZE, and
+ * into the bitmap the window writes into its composition surface), only outside a drag (the drag draws in WM_SIZE, and
  * a draw here would wait one composition per step), never while a frame is already being
  * drawn, never for an empty client area (minimised), and only for a size that differs
  * from the one the window has now and from the one last shown.
@@ -200,6 +199,12 @@ static int dxc_resize_drag_predraw_wanted(const struct dxc_resize *resize, int r
  * drag on windows-2025, compose-rust#926), and a picture cut by its window is worse than a
  * slower step (owner, 2026-11-22). [asked] 0 never waits (DXC_DRAG_FLUSH=0, for comparing);
  * anything else waits. [build] is kept for the log line and no longer decides.
+ *
+ * That fault rate (about 1 step in 100) was the GDI route's floor: the rectangle and the
+ * copy were two DWM updates, and the wait only aligned them to one interval. The GDI route is
+ * gone (compose-rust #1175): DirectComposition is the only route, and there the wait is the
+ * DXC_DCOMP_DRAG=sized step's composition before the commit (DXC_DRAG_FLUSH=0 leaves it
+ * out) and, with DXC_DCOMP_DRAG=order and DXC_DCOMP_DRAG_RULE=1, this rule.
  */
 static int dxc_resize_drag_flush_wanted(int asked, uint32_t build) {
     (void)build;
