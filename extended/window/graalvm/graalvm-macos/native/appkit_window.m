@@ -724,37 +724,94 @@ static DxcView *dxc_scene_view(NSWindow *window) {
 }
 @end
 
-// The shape of a pointer, as a number both sides agree on. A name would be a string
-// crossing every time the pointer moved over a different control.
+// AppKitCursor's entries (common CursorShape.kt), numbered by ordinal: the cursor a CSS keyword
+// takes on macOS is CursorShape.appKit, and that crosses as this number (#301).
+// AppKitCursorNumbersTest reads these lines, so keep the `DxcAppKitCursor<Name> = <n>` form.
 enum {
-    DXC_CURSOR_ARROW = 0,
-    DXC_CURSOR_HAND = 1,
-    DXC_CURSOR_TEXT = 2,
-    DXC_CURSOR_CROSSHAIR = 3,
-    DXC_CURSOR_RESIZE_LEFT_RIGHT = 4,
-    DXC_CURSOR_RESIZE_UP_DOWN = 5,
+    DxcAppKitCursorArrow = 0,
+    DxcAppKitCursorPointingHand = 1,
+    DxcAppKitCursorIBeam = 2,
+    DxcAppKitCursorIBeamVertical = 3,
+    DxcAppKitCursorCrosshair = 4,
+    DxcAppKitCursorOpenHand = 5,
+    DxcAppKitCursorClosedHand = 6,
+    DxcAppKitCursorOperationNotAllowed = 7,
+    DxcAppKitCursorContextualMenu = 8,
+    DxcAppKitCursorDragCopy = 9,
+    DxcAppKitCursorDragLink = 10,
+    DxcAppKitCursorResizeLeftRight = 11,
+    DxcAppKitCursorResizeUpDown = 12,
+    DxcAppKitCursorResizeLeft = 13,
+    DxcAppKitCursorResizeRight = 14,
+    DxcAppKitCursorResizeUp = 15,
+    DxcAppKitCursorResizeDown = 16,
+    DxcAppKitCursorHidden = 17,
 };
 
+/** The NSCursor an AppKitCursor names; nil for Hidden, the arrow for a number that is none. */
+static NSCursor *dxc_appkit_cursor(int32_t cursor) {
+    switch (cursor) {
+        case DxcAppKitCursorPointingHand: return NSCursor.pointingHandCursor;
+        case DxcAppKitCursorIBeam: return NSCursor.IBeamCursor;
+        case DxcAppKitCursorIBeamVertical: return NSCursor.IBeamCursorForVerticalLayout;
+        case DxcAppKitCursorCrosshair: return NSCursor.crosshairCursor;
+        case DxcAppKitCursorOpenHand: return NSCursor.openHandCursor;
+        case DxcAppKitCursorClosedHand: return NSCursor.closedHandCursor;
+        case DxcAppKitCursorOperationNotAllowed: return NSCursor.operationNotAllowedCursor;
+        case DxcAppKitCursorContextualMenu: return NSCursor.contextualMenuCursor;
+        case DxcAppKitCursorDragCopy: return NSCursor.dragCopyCursor;
+        case DxcAppKitCursorDragLink: return NSCursor.dragLinkCursor;
+        case DxcAppKitCursorResizeLeftRight: return NSCursor.resizeLeftRightCursor;
+        case DxcAppKitCursorResizeUpDown: return NSCursor.resizeUpDownCursor;
+        case DxcAppKitCursorResizeLeft: return NSCursor.resizeLeftCursor;
+        case DxcAppKitCursorResizeRight: return NSCursor.resizeRightCursor;
+        case DxcAppKitCursorResizeUp: return NSCursor.resizeUpCursor;
+        case DxcAppKitCursorResizeDown: return NSCursor.resizeDownCursor;
+        case DxcAppKitCursorHidden: return nil;
+        default: return NSCursor.arrowCursor;
+    }
+}
+
+// Whether this window hid the pointer. [NSCursor hide] is counted, so it is called once per
+// hiding and undone once by the next cursor that shows.
+static BOOL dxc_cursor_hidden;
+
 /**
- * Sets the shape of the pointer over this window.
+ * Sets the pointer over this window to the NSCursor an AppKitCursor names (its ordinal), or
+ * hides it for Hidden: the CSS keyword's shape, CursorShape.appKit.
  *
  * Called from the thread the scene runs on, because that is where a control decides what
  * the pointer should look like over it, and done on the main thread because the cursor
  * belongs to the window.
  */
-void dxc_native_set_cursor(int32_t shape) {
+void dxc_native_set_cursor_appkit(int32_t cursor) {
     dxc_on_main(^{
-        NSCursor *cursor = nil;
-        switch (shape) {
-            case DXC_CURSOR_HAND: cursor = NSCursor.pointingHandCursor; break;
-            case DXC_CURSOR_TEXT: cursor = NSCursor.IBeamCursor; break;
-            case DXC_CURSOR_CROSSHAIR: cursor = NSCursor.crosshairCursor; break;
-            case DXC_CURSOR_RESIZE_LEFT_RIGHT: cursor = NSCursor.resizeLeftRightCursor; break;
-            case DXC_CURSOR_RESIZE_UP_DOWN: cursor = NSCursor.resizeUpDownCursor; break;
-            default: cursor = NSCursor.arrowCursor; break;
+        NSCursor *named = dxc_appkit_cursor(cursor);
+        if (named == nil) {
+            if (!dxc_cursor_hidden) {
+                [NSCursor hide];
+                dxc_cursor_hidden = YES;
+            }
+            return;
         }
-        [cursor set];
+        if (dxc_cursor_hidden) {
+            [NSCursor unhide];
+            dxc_cursor_hidden = NO;
+        }
+        [named set];
     });
+}
+
+/**
+ * The six shapes of the scene's older pointer call (arrow, hand, text, crosshair, left-right
+ * and up-down resize, 0 to 5), each the AppKitCursor it is; anything else is the arrow.
+ */
+void dxc_native_set_cursor(int32_t shape) {
+    static const int32_t six[] = {
+        DxcAppKitCursorArrow, DxcAppKitCursorPointingHand, DxcAppKitCursorIBeam,
+        DxcAppKitCursorCrosshair, DxcAppKitCursorResizeLeftRight, DxcAppKitCursorResizeUpDown,
+    };
+    dxc_native_set_cursor_appkit(shape >= 0 && shape < 6 ? six[shape] : DxcAppKitCursorArrow);
 }
 
 @implementation DxcView

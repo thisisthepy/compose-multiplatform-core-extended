@@ -14,6 +14,7 @@ import org.graalvm.nativeimage.c.function.CFunctionPointer
 import org.graalvm.word.Pointer
 import org.graalvm.word.WordFactory
 import org.thisisthepy.compose.window.AccessibleElement
+import org.thisisthepy.compose.window.CursorShape
 import org.thisisthepy.compose.window.InternalWindowApi
 import org.thisisthepy.compose.window.NativeViewSlots
 import org.thisisthepy.compose.window.NativeViewSlotsBackend
@@ -72,6 +73,9 @@ private external fun accessibilitySnapshotNative(out: Pointer?, capacity: Int): 
 
 @CFunction("dxc_native_set_cursor")
 private external fun setCursorShape(shape: Int)
+
+@CFunction("dxc_native_set_cursor_appkit")
+private external fun setAppKitCursor(cursor: Int)
 
 @CFunction("dxc_native_pump")
 private external fun pumpEvents(seconds: Double)
@@ -515,6 +519,13 @@ fun takeAccessibilityArgument(): String? {
  * Which platform cursor that is belongs to the shell, so what crosses is a number.
  */
 fun setPointerShape(shape: Int) = setCursorShape(shape)
+
+/**
+ * Sets the pointer over the window by its CSS keyword (FR-47.1, #301): the `NSCursor`
+ * [CursorShape.appKit] names, or hidden for [CursorShape.None]. What crosses is the
+ * [org.thisisthepy.compose.window.AppKitCursor]'s ordinal.
+ */
+fun setPointerShape(shape: CursorShape) = setAppKitCursor(shape.appKit.ordinal)
 
 /**
  * What the application asked of its window, handed over before the window is made.

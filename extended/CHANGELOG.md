@@ -19,6 +19,11 @@ adds: the window modules, the design systems, the skiko scripts and the packagin
 
 ### Window modules (`org.thisisthepy.compose.window`)
 
+- **Feature.** The macOS windows set the pointer by CSS cursor keyword (#301): the Kotlin/Native
+  `MacosWindow.setCursorShape(CursorShape)` and the GraalVM `setPointerShape(CursorShape)`
+  (C `dxc_native_set_cursor_appkit`) set the `NSCursor` that `CursorShape.appKit` names, vertical
+  I-beam, contextual menu, drag copy and link, not-allowed and the one-sided resizes included, and
+  hide the pointer for `None`. The six-shape `setPointerShape(Int)` is unchanged for its callers.
 - **Feature.** A trackpad scroll is a pan with a lift: the macOS windows (Kotlin/Native and
   GraalVM) and the Windows window send `WindowEvent.PAN_START`, `PAN_MOVE` and `PAN_END` (25, 26,
   27) instead of `SCROLL`, and the scene hands them to Compose as `PanStart`, `PanMove` and
