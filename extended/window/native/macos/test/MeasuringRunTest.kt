@@ -2,6 +2,8 @@
 
 package org.thisisthepy.compose.window.macos
 
+import org.thisisthepy.compose.window.AccessibleElement
+import org.thisisthepy.compose.window.ElementRole
 import org.thisisthepy.compose.window.WindowEvent
 import platform.AppKit.NSApplication
 import platform.Foundation.NSDate
@@ -61,5 +63,18 @@ class MeasuringRunTest {
         } finally {
             window.window.orderOut(null)
         }
+    }
+
+    @Test
+    fun parity_the_elements_a_reader_is_given_are_reported_as_they_change() {
+        NSApplication.sharedApplication()
+        val window = MacosWindow(name = "elements", width = 320, height = 200)
+        val reported = mutableListOf<List<AccessibleElement>>()
+        window.onElements = { reported += it }
+        val first = listOf(AccessibleElement(ElementRole.FIELD, 10f, 10f, 200f, 30f, "Name", id = 1))
+        val second = first + AccessibleElement(ElementRole.BUTTON, 10f, 50f, 80f, 30f, "OK", id = 2)
+        window.describeFrom(first)
+        window.describeFrom(second)
+        assertEquals(listOf(first, second), reported)
     }
 }
