@@ -75,7 +75,7 @@ jobs:
           done
 
       # X11NativeViews.kt binds these with @CFunction, so the image links them from the shared C,
-      # and X11Window the two focus calls and the pump from x11_window.c.
+      # and X11Window the two focus calls, the pump and the keyword cursor from x11_window.c.
       - name: The native view calls the image binds resolve here
         working-directory: extended/window/graalvm/graalvm-linux
         run: |
@@ -87,7 +87,7 @@ jobs:
               exit 1
             }
           done
-          for name in take_focus_dirty set_focus pump pump_fds; do
+          for name in take_focus_dirty set_focus pump pump_fds set_cursor_font; do
             nm build/x11_window.o | grep -q " T dxc_native_$name\$" || {
               echo "x11_window.c defines no dxc_native_$name" >&2
               exit 1
@@ -130,6 +130,13 @@ jobs:
         run: |
           cc -O1 -Wall -o build/resize_test test/c/resize_test.c -lX11 -lXext -lGL
           xvfb-run -a -s "-screen 0 1280x800x24" ./build/resize_test
+
+      - name: The pointer by CSS cursor keyword, every cursor font glyph and the hidden pointer (under a virtual display)
+        working-directory: extended/window/graalvm/graalvm-linux
+        run: |
+          sudo apt-get install -y libxfixes-dev
+          cc -O1 -Wall -o build/cursor_test test/c/cursor_test.c -lX11 -lXext -lXfixes -lGL
+          xvfb-run -a -s "-screen 0 1280x800x24" ./build/cursor_test
 
       - name: The scale follows Xft.dpi on the root window (under a virtual display)
         working-directory: extended/window/graalvm/graalvm-linux

@@ -2533,6 +2533,53 @@ static void fr96_minimise_and_session_lock_hide_the_window(void) {
     dxc_native_window_release(w.window);
 }
 
+// #283 (FR-47.1): dxc_native_set_cursor_id, which both Windows windows call with common's
+// CursorShape.win32Idc, sets the system cursor of that number and keeps it for WM_SETCURSOR over
+// the client area; 0 (CursorShape.None) hides the pointer and keeps it hidden. The numbers are
+// every IDC_* the table names (Win32Idc in common).
+static void fr47_1_cursor_id_sets_the_system_cursor(void) {
+    if (!real_windows_ok) { printf("skip: fr47_1_cursor_id_sets_the_system_cursor\n"); return; }
+    struct dxc_native_window w;
+    memset(&w, 0, sizeof w);
+    if (!open_test_window(&w, "cursor")) return;
+    HWND hwnd = (HWND)w.window;
+    LPARAM over_client = MAKELPARAM(HTCLIENT, WM_MOUSEMOVE);
+    static const int32_t ids[] = {
+        32512 /* ARROW */, 32513 /* IBEAM */, 32514 /* WAIT */, 32515 /* CROSS */,
+        32642 /* SIZENWSE */, 32643 /* SIZENESW */, 32644 /* SIZEWE */, 32645 /* SIZENS */,
+        32646 /* SIZEALL */, 32648 /* NO */, 32649 /* HAND */, 32650 /* APPSTARTING */,
+        32651 /* HELP */,
+    };
+    for (size_t i = 0; i < sizeof ids / sizeof ids[0]; i++) {
+        HCURSOR system = LoadCursorW(NULL, MAKEINTRESOURCEW(ids[i]));
+        CHECK(system != NULL);
+        SetCursor(NULL);
+        dxc_native_set_cursor_id(ids[i]);
+        CHECK(GetCursor() == system);
+        // Put back by the window whenever the pointer is over the client area.
+        SetCursor(NULL);
+        SendMessageW(hwnd, WM_SETCURSOR, (WPARAM)hwnd, over_client);
+        CHECK(GetCursor() == system);
+    }
+    HCURSOR hand = LoadCursorW(NULL, MAKEINTRESOURCEW(32649));
+    dxc_native_set_cursor_id(0);
+    CHECK(GetCursor() == NULL);
+    SetCursor(hand);
+    SendMessageW(hwnd, WM_SETCURSOR, (WPARAM)hwnd, over_client);
+    CHECK(GetCursor() == NULL);
+    // The next shape shows the pointer again.
+    dxc_native_set_cursor_id(32649);
+    CHECK(GetCursor() == hand);
+    // The older six-shape call still lands on its cursors.
+    dxc_native_set_cursor(2);
+    CHECK(GetCursor() == LoadCursorW(NULL, MAKEINTRESOURCEW(32513)));
+    dxc_native_set_cursor(99);
+    CHECK(GetCursor() == LoadCursorW(NULL, MAKEINTRESOURCEW(32512)));
+    dxc_native_window_destroy(w.window);
+    pump_all();
+    dxc_native_window_release(w.window);
+}
+
 // #401: what a DirectManipulation viewport's status changes and content updates become
 // (win32_pan.h), fed as the viewport reports them. A pan record is (kind, x, y).
 struct pan_record { int32_t kind; float x, y; };
@@ -2742,6 +2789,7 @@ int main(int argc, char **argv) {
     fr53_destroying_one_window_does_not_quit();
     fr53_activate_reports_focus();
     fr96_minimise_and_session_lock_hide_the_window();
+    fr47_1_cursor_id_sets_the_system_cursor();
     fr81_native_views_in_a_real_window(0);
     fr81_native_views_in_a_real_window(1);
     nfr8_uia_reader_requests_reach_the_scene();
