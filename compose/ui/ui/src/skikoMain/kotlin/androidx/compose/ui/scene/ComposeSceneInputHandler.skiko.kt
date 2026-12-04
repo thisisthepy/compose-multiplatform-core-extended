@@ -110,6 +110,9 @@ internal class ComposeSceneInputHandler(
 
     fun cancelPointerInput() {
         syntheticEventSender.reset()
+        // extended: a cancel ends every press, so a later event without buttons is not
+        // pressed (#196).
+        defaultPointerStateTracker.onCancel()
         this.cancelPointerInput.invoke()
     }
 
@@ -210,6 +213,10 @@ private class DefaultPointerStateTracker {
             button = button ?: PointerButton.Primary,
             eventType = eventType
         )
+    }
+
+    fun onCancel() {
+        buttons = PointerButtons()
     }
 
     fun onKeyEvent(keyEvent: KeyEvent) {

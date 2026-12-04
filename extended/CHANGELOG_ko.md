@@ -16,6 +16,10 @@
   덮습니다.
 - **추가.** 업스트림의 새 모듈 `ui-skiko` 와 `material3-ripple` 을 포크의 Linux, MinGW 타깃과 함께
   배포합니다. `Font(identity, SkData)` 는 이제 `ui-skiko` 에 있습니다.
+- **고친 것.** skiko 타깃(데스크톱, 네이티브, 웹)의 `ui-test` 에서 `performTouchInput` 과
+  `performMouseInput` 의 `cancel()` 이 Android 의 `ACTION_CANCEL` 처럼 콘텐츠의 제스처를 취소합니다. 눌린
+  포인터는 소비된 up 으로 끝나므로 `tryAwaitRelease()` 가 false 를 돌려주고 탭은 일어나지 않습니다. 이전에는
+  아무 일도 하지 않았습니다. 취소 뒤의 마우스 이벤트는 눌린 상태가 아닙니다. (#196)
 
 ### 창 모듈 (`org.thisisthepy.compose.window`)
 

@@ -122,7 +122,10 @@ internal class SkikoInputDispatcher(
     }
 
     override fun PartialGesture.enqueueCancel() {
-        // desktop don't have cancel events as Android does
+        // extended: cancel the gesture in the content, as Android's ACTION_CANCEL does (#196).
+        enqueue(currentTime) {
+            root.cancelPointerInput()
+        }
     }
 
     override fun PartialIndirectGesture.enqueueIndirectDown(pointerId: Int) {
@@ -216,7 +219,10 @@ internal class SkikoInputDispatcher(
     }
 
     override fun CursorInputState.enqueueMouseCancel() {
-        // desktop don't have cancel events as Android does
+        // extended: cancel the gesture in the content, as Android's ACTION_CANCEL does (#196).
+        enqueue(currentTime) {
+            root.cancelPointerInput()
+        }
     }
 
     @OptIn(ExperimentalTestApi::class)

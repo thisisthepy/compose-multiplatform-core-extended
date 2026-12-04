@@ -875,6 +875,11 @@ internal class RootNodeOwner(
             )
         }
 
+        // extended: ui-test's cancel() (#196).
+        override fun cancelPointerInput() {
+            inputHandler.cancelPointerInput()
+        }
+
         /**
          * Handles the input initiated by tests or accessibility.
          */

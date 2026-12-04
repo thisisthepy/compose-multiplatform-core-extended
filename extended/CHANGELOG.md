@@ -16,6 +16,10 @@ adds: the window modules, the design systems, the skiko scripts and the packagin
   fork ships, Linux and MinGW included.
 - **New.** `ui-skiko` and `material3-ripple`, upstream's new modules, are published, with the
   fork's Linux and MinGW targets. `Font(identity, SkData)` lives in `ui-skiko` now.
+- **Fix.** In `ui-test` on skiko targets (desktop, native, web), `cancel()` in
+  `performTouchInput` and `performMouseInput` cancels the gesture in the content as Android's
+  `ACTION_CANCEL` does: the pressed pointers end with a consumed up, so `tryAwaitRelease()` returns
+  false and no tap fires. It was a no-op. A mouse event after the cancel is not pressed. (#196)
 
 ### Window modules (`org.thisisthepy.compose.window`)
 
