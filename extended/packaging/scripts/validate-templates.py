@@ -36,6 +36,9 @@ SAMPLE = {
     "min_windows": "10.0.17763.0",
     "max_windows_tested": "10.0.26100.0",
     "min_macos": "13.0",
+    "display_name": "Hello",
+    "ios_platform": "iPhoneOS",
+    "min_ios": "15.0",
     "upgrade_code": "8f14e45f-ea9c-5d6b-9a3f-2c1e4b8a7d6c",
     "summary": "A hello app",
     "developer_id": "dev.example",
@@ -48,6 +51,7 @@ SAMPLE = {
 
 REQUIRED = {
     "Info.plist.in": ["identifier", "name", "version", "executable"],
+    "ios-Info.plist.in": ["identifier", "name", "display_name", "version", "build", "executable", "ios_platform", "min_ios"],
     "app.desktop.in": ["name", "executable", "identifier"],
     "app.metainfo.xml.in": ["identifier", "name", "version", "description", "executable"],
     "flatpak-manifest.json.in": ["identifier", "executable"],
@@ -100,6 +104,49 @@ def validate_plist(name: str, rendered: str, sample: dict[str, str]) -> list[str
         errors.append(f"{name}: CFBundleIconFile must be non-empty")
     if data.get("NSHighResolutionCapable") is not True:
         errors.append(f"{name}: NSHighResolutionCapable must be true")
+    return errors
+
+
+IOS_ORIENTATIONS = {
+    "UIInterfaceOrientationPortrait",
+    "UIInterfaceOrientationPortraitUpsideDown",
+    "UIInterfaceOrientationLandscapeLeft",
+    "UIInterfaceOrientationLandscapeRight",
+}
+
+
+def validate_ios_plist(name: str, rendered: str, sample: dict[str, str]) -> list[str]:
+    errors: list[str] = []
+    data = plistlib.loads(rendered.encode("utf-8"))
+    if not isinstance(data, dict):
+        return [f"{name}: root plist value must be a dict"]
+    if data.get("CFBundleIdentifier") != sample["identifier"]:
+        errors.append(f"{name}: CFBundleIdentifier does not match identifier")
+    if data.get("CFBundleExecutable") != sample["executable"]:
+        errors.append(f"{name}: CFBundleExecutable does not match executable")
+    if data.get("CFBundleShortVersionString") != sample["version"]:
+        errors.append(f"{name}: CFBundleShortVersionString does not match version")
+    if data.get("MinimumOSVersion") != sample["min_ios"]:
+        errors.append(f"{name}: MinimumOSVersion does not match min_ios")
+    if data.get("LSRequiresIPhoneOS") is not True:
+        errors.append(f"{name}: LSRequiresIPhoneOS must be true")
+    # 1 is iPhone, 2 is iPad; an empty list is rejected by installd and App Store validation.
+    family = data.get("UIDeviceFamily")
+    if not isinstance(family, list) or not family or not set(family) <= {1, 2}:
+        errors.append(f"{name}: UIDeviceFamily must list 1 (iPhone) and/or 2 (iPad)")
+    # An asset catalog icon (Assets.car) is found through CFBundleIconName.
+    if not data.get("CFBundleIconName"):
+        errors.append(f"{name}: CFBundleIconName must name the asset catalog's app icon")
+    if not isinstance(data.get("UILaunchScreen"), dict):
+        errors.append(f"{name}: UILaunchScreen must be a dict")
+    # An iPad app that supports multitasking must list all four orientations.
+    if isinstance(family, list) and 2 in family:
+        ipad = data.get("UISupportedInterfaceOrientations~ipad")
+        if not isinstance(ipad, list) or set(ipad) != IOS_ORIENTATIONS:
+            errors.append(f"{name}: UISupportedInterfaceOrientations~ipad must list all four orientations")
+    phone = data.get("UISupportedInterfaceOrientations")
+    if not isinstance(phone, list) or not phone or not set(phone) <= IOS_ORIENTATIONS:
+        errors.append(f"{name}: UISupportedInterfaceOrientations must list the iPhone orientations")
     return errors
 
 
@@ -317,10 +364,12 @@ def validate_template(
         errors.append(f"{name}: unexpanded or malformed placeholder remains after rendering")
 
     try:
-        if name.endswith((".xml.in", ".manifest.in", ".wxs.in")) or name == "Info.plist.in":
+        if name.endswith((".xml.in", ".manifest.in", ".wxs.in")) or name.endswith("Info.plist.in"):
             xml.dom.minidom.parseString(rendered.encode("utf-8"))
         if name == "Info.plist.in":
             errors.extend(validate_plist(name, rendered, sample_values))
+        elif name == "ios-Info.plist.in":
+            errors.extend(validate_ios_plist(name, rendered, sample_values))
         elif name == "app.desktop.in" or name.endswith(".desktop.in"):
             errors.extend(validate_desktop(name, rendered, sample_values))
         elif name == "app.metainfo.xml.in":
