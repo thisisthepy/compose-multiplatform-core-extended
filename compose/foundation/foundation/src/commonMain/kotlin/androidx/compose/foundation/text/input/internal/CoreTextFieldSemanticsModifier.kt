@@ -317,6 +317,7 @@ internal class CoreTextFieldSemanticsModifierNode(
         this.state = state
         this.readOnly = readOnly
         this.enabled = enabled
+        this.isPassword = isPassword
         this.offsetMapping = offsetMapping
         this.manager = manager
         this.imeOptions = imeOptions
