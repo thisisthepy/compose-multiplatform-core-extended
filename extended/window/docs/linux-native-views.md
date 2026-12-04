@@ -226,7 +226,7 @@ Only their order among themselves matters: each slot is above every slot attache
   containers, last attached first. This is cheap, and it
   covers the issue's "checked again after a view is re-placed".
 - A window with mapped children cannot page-flip its GL buffer under Present, so it presents by
-  copying. This is expected, and the Windows GDI route has the same cost.
+  copying. This is expected, and the Windows window's removed GDI route had the same cost.
 
 ## Lifecycle
 

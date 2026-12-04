@@ -57,9 +57,9 @@
 // frame that is neither, within 1 px on every side, is "probe: BOUNDS": a picture drawn at the
 // wrong origin or at the old size inside the new rectangle with the rest transparent, which the
 // strips cannot see because the picture still ends in its own strips.
-// DXC_DCOMP=1 (read by the window) opens it on DirectComposition instead of the GDI route;
-// the window says which route it took ("compose-rust: dcomp: route"), and the memory lines
-// the probe asks for at rest and at the end carry it too ("route=").
+// The window is on DirectComposition, its only route (compose-rust #1175); it says so
+// ("compose-rust: dcomp: route"), and the memory lines the probe asks for at rest and at the
+// end carry it too ("route=").
 // Exit status: 0 when no composed frame was faulty (states) or always (the drag modes, unless
 // the capture failed), 1 otherwise.
 #define COBJMACROS

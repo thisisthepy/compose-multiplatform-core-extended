@@ -1,16 +1,16 @@
 <#
 .SYNOPSIS
-Measures how the Windows window follows a dragged edge on this machine, on both of its routes.
+Measures how the Windows window follows a dragged edge on this machine.
 
 .DESCRIPTION
 Builds the window and its resize probe with cl, as the extended-window-windows-shared workflow
-does, then drags the probe window's right edge with real input on the DirectComposition route
-(DXC_DCOMP=1) and on the GDI route (the default, DXC_DCOMP=0): a drag with frames that cost nothing, one
+does, then drags the probe window's right edge with real input on DirectComposition, the window's only
+route: a drag with frames that cost nothing, one
 with 30 ms frames, and one with 5 ms frames drawn ahead of each size. Each run prints, and the
 summary file keeps, the faulty frames DWM composed, how far the edge lagged the pointer and
 the window's memory at rest.
 
-Then, on both routes, the judged drags (issue 223): the left edge, the top edge and the
+Then the judged drags (issue 223): the left edge, the top edge and the
 top-left corner dragged in and out, and the window grown fast by its right edge, its bottom
 edge, its bottom-right corner and its top-left corner, at a real hand's pace. The window's
 border is drawn in pure blue (Windows 11 and later), and every composed frame is judged
@@ -91,8 +91,7 @@ $drags = @(
     @{ Name = 'drag245-ahead'; DrawMs = '5' }
 )
 $routes = @(
-    @{ Name = 'dcomp'; Flag = '1' },
-    @{ Name = 'gdi'; Flag = '0' }
+    @{ Name = 'dcomp' }
 )
 
 function Find([string[]]$lines, [string]$pattern) {
@@ -108,7 +107,6 @@ $unfinished = 0
 foreach ($route in $routes) {
     foreach ($drag in $drags) {
         for ($run = 1; $run -le $Runs; $run++) {
-            $env:DXC_DCOMP = $route.Flag
             $env:PROBE_DRAW_MS = if ($drag.DrawMs) { $drag.DrawMs } else { $null }
             $log = Join-Path $out ("probe-{0}-{1}-{2}.log" -f $route.Name, $drag.Name, $run)
             Write-Host ("lag probe: {0} {1} run {2} of {3}" -f $route.Name, $drag.Name, $run, $Runs)
@@ -140,15 +138,14 @@ foreach ($route in $routes) {
 }
 $env:PROBE_DRAW_MS = $null
 
-# The judged drags: the same routes, and the window's per-step lines (DXC_REPORT_LATENCY) carry
-# its left and top, the edge dragged and, on DirectComposition, whether the step's frame was
+# The judged drags: the window's per-step lines (DXC_REPORT_LATENCY) carry its left and top,
+# the edge dragged and whether the step's frame was
 # committed before or after the rectangle.
 $judged = @('drag-left', 'drag-top', 'drag-topleft', 'drag-fast')
 $judgedRows = @()
 foreach ($route in $routes) {
     foreach ($mode in $judged) {
         for ($run = 1; $run -le $Runs; $run++) {
-            $env:DXC_DCOMP = $route.Flag
             $env:DXC_REPORT_LATENCY = '1'
             $log = Join-Path $out ("probe-{0}-{1}-{2}.log" -f $route.Name, $mode, $run)
             Write-Host ("lag probe: {0} {1} run {2} of {3}" -f $route.Name, $mode, $run, $Runs)
@@ -180,7 +177,6 @@ foreach ($route in $routes) {
         }
     }
 }
-$env:DXC_DCOMP = $null
 $env:DXC_REPORT_LATENCY = $null
 
 $gpus = (Get-CimInstance Win32_VideoController | ForEach-Object {

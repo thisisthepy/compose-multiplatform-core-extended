@@ -1461,19 +1461,91 @@ static int nv_above(HWND above, HWND below) {
     return 0;
 }
 
-// FR-81 on a real window, on the route [comp] names: two plain views of the application's (a
-// STATIC and an EDIT) attached, placed, clipped, holed, ordered, focused and detached, and
-// alive after the window closed. Pixels are not read; what the windows were given is.
-static void fr81_native_views_in_a_real_window(int comp) {
-    const char *route = comp ? "dcomp" : "gdi";
-    if (!real_windows_ok) { printf("skip: fr81_native_views_in_a_real_window %s\n", route); return; }
-    _putenv(comp ? "DXC_DCOMP=1" : "DXC_DCOMP=0");
+// DirectComposition is the window's only route (compose-rust #1175). A window on it has no
+// redirection surface (WS_EX_NOREDIRECTIONBITMAP) and no swapchain child window: the GDI route had
+// both. What the window took is read from the window itself, not from the log.
+static int dcomp_window_is_on_composition(HWND hwnd) {
+    LONG_PTR ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+    if ((ex & WS_EX_NOREDIRECTIONBITMAP) == 0) {
+        printf("note: the window has a redirection surface (ex style 0x%08lx)\n", (unsigned long)ex);
+        return 0;
+    }
+    // The GDI route's swapchain child was of this class. (The synchronized commit's hidden
+    // zero-size child, ComposeRustSyncChild, is the composition route's own.)
+    if (FindWindowExW(hwnd, NULL, L"ComposeRustSurface", NULL) != NULL) {
+        printf("note: the window has the GDI route's swapchain child\n");
+        return 0;
+    }
+    return 1;
+}
+
+static void dcomp_open_and_check(const char *title) {
     struct dxc_native_window w;
     memset(&w, 0, sizeof w);
-    int opened = open_test_window(&w, comp ? "native views dcomp" : "native views gdi");
+    if (!open_test_window(&w, title)) {
+        printf("fail: %s: the window could not be made\n", title);
+        failures++;
+        return;
+    }
+    pump_all();
+    CHECK(dcomp_window_is_on_composition((HWND)w.window));
+    dxc_native_window_destroy(w.window);
+    pump_all();
+    dxc_native_window_release(w.window);
+}
+
+// With nothing asked, the window opens on DirectComposition.
+static void dcomp_is_the_only_route(void) {
+    if (!real_windows_ok) { printf("skip: dcomp_is_the_only_route\n"); return; }
     _putenv("DXC_DCOMP=");
+    dcomp_open_and_check("dcomp default");
+}
+
+// DXC_DCOMP is no longer read: neither 0 nor 1 changes the route.
+static void dcomp_switch_is_gone(void) {
+    if (!real_windows_ok) { printf("skip: dcomp_switch_is_gone\n"); return; }
+    _putenv("DXC_DCOMP=0");
+    dcomp_open_and_check("dcomp with DXC_DCOMP=0");
+    _putenv("DXC_DCOMP=1");
+    dcomp_open_and_check("dcomp with DXC_DCOMP=1");
+    _putenv("DXC_DCOMP=");
+}
+
+// The window library's test seam: while set, an open acts as if DirectComposition could not
+// be set up. Defined in win32_window.c and kept out of the public header.
+extern void dxc_test_fail_composition(int32_t fail);
+
+// Where DirectComposition cannot be set up, the open fails with DXC_OPEN_COMP_FAILED (13) and
+// leaves no window behind. There is no quiet GDI window instead.
+static void dcomp_failure_fails_the_open(void) {
+    if (!real_windows_ok) { printf("skip: dcomp_failure_fails_the_open\n"); return; }
+    int32_t before = dxc_native_window_count();
+    dxc_test_fail_composition(1);
+    struct dxc_native_window w;
+    memset(&w, 0, sizeof w);
+    int32_t result = dxc_native_window_open("dcomp failed", 320, 240, &w);
+    dxc_test_fail_composition(0);
+    CHECK(result == 13);
+    CHECK(dxc_native_window_count() == before);
+    if (result == 0) {
+        dxc_native_window_destroy(w.window);
+        pump_all();
+        dxc_native_window_release(w.window);
+    }
+    // The next open, with nothing failing, is a window on DirectComposition again.
+    dcomp_open_and_check("dcomp after a failure");
+}
+
+// FR-81 on a real window: two plain views of the application's (a
+// STATIC and an EDIT) attached, placed, clipped, holed, ordered, focused and detached, and
+// alive after the window closed. Pixels are not read; what the windows were given is.
+static void fr81_native_views_in_a_real_window(void) {
+    if (!real_windows_ok) { printf("skip: fr81_native_views_in_a_real_window\n"); return; }
+    struct dxc_native_window w;
+    memset(&w, 0, sizeof w);
+    int opened = open_test_window(&w, "native views");
     if (!opened) {
-        printf("fail: fr81 the window could not be made on the %s route\n", route);
+        printf("fail: fr81 the window could not be made\n");
         failures++;
         return;
     }
@@ -1543,18 +1615,10 @@ static void fr81_native_views_in_a_real_window(int comp) {
     dxc_native_view_set_visible(w.window, 2, 1);
     pump_all();
     CHECK(nv_above(field_box, box));
-    // The composition route has no swapchain child; a machine without composition falls back
-    // to the GDI route, which has one.
-    HWND surface = FindWindowExW(hwnd, NULL, L"ComposeRustSurface", NULL);
-    if (comp && surface != NULL) printf("note: fr81 asked for dcomp, the window took the gdi route\n");
-    if (surface == NULL) {
-        CHECK(comp);
-        printf("note: fr81 dcomp container layered=%d\n",
-               (GetWindowLongPtrW(box, GWL_EXSTYLE) & WS_EX_LAYERED) != 0 ? 1 : 0);
-    } else {
-        CHECK(nv_above(box, surface));
-        CHECK((GetWindowLongPtrW(surface, GWL_STYLE) & WS_CLIPSIBLINGS) != 0);
-    }
+    // DirectComposition is the only route: no swapchain child, and the containers are layered.
+    CHECK(FindWindowExW(hwnd, NULL, L"ComposeRustSurface", NULL) == NULL);
+    printf("note: fr81 dcomp container layered=%d\n",
+           (GetWindowLongPtrW(box, GWL_EXSTYLE) & WS_EX_LAYERED) != 0 ? 1 : 0);
 
     // The pointer over a view: the window sets no cursor and the scene hears it leave, once;
     // back over the scene, it hears it come in before the move.
@@ -1570,7 +1634,7 @@ static void fr81_native_views_in_a_real_window(int comp) {
     SendMessageW(hwnd, WM_ACTIVATE, WA_ACTIVE, 0);
     nv_events(kinds, ids, 16);
     if (GetFocus() != hwnd) {
-        printf("skip: fr81 focus on the %s route (the window has no keyboard here)\n", route);
+        printf("skip: fr81 focus (the window has no keyboard here)\n");
     } else {
         int32_t id = -1;
         dxc_native_view_focus(w.window, 2);
@@ -2313,8 +2377,10 @@ int main(int argc, char **argv) {
     fr53_close_request_reaches_only_its_window();
     fr53_destroying_one_window_does_not_quit();
     fr53_activate_reports_focus();
-    fr81_native_views_in_a_real_window(0);
-    fr81_native_views_in_a_real_window(1);
+    fr81_native_views_in_a_real_window();
+    dcomp_is_the_only_route();
+    dcomp_switch_is_gone();
+    dcomp_failure_fails_the_open();
     nfr8_uia_reader_requests_reach_the_scene();
     fr72_filter_lines_become_dialog_patterns();
     fr72_a_dialog_that_cannot_start_answers_nothing();
