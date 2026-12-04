@@ -109,6 +109,39 @@ class ValidateTemplatesTest(unittest.TestCase):
             f"Expected plist check error, got: {errors}",
         )
 
+    def test_ios_plist_is_required_and_checked(self) -> None:
+        self.assertIn("ios-Info.plist.in", vt.REQUIRED)
+        text = (vt.TEMPLATES / "ios-Info.plist.in").read_text(encoding="utf-8")
+        self.assertEqual(vt.validate_template("ios-Info.plist.in", text, self.mapping), [])
+
+    def test_ios_plist_device_family_must_name_iphone_and_ipad(self) -> None:
+        text = (vt.TEMPLATES / "ios-Info.plist.in").read_text(encoding="utf-8")
+        broken = vt.re.sub(
+            r"<key>UIDeviceFamily</key>\s*<array>.*?</array>",
+            "<key>UIDeviceFamily</key><array></array>",
+            text,
+            flags=vt.re.S,
+        )
+        errors = vt.validate_template("ios-Info.plist.in", broken, self.mapping)
+        self.assertTrue(any("UIDeviceFamily" in e for e in errors), f"got: {errors}")
+
+    def test_ios_plist_names_its_asset_catalog_icon(self) -> None:
+        text = (vt.TEMPLATES / "ios-Info.plist.in").read_text(encoding="utf-8")
+        broken = text.replace("<key>CFBundleIconName</key><string>AppIcon</string>", "")
+        errors = vt.validate_template("ios-Info.plist.in", broken, self.mapping)
+        self.assertTrue(any("CFBundleIconName" in e for e in errors), f"got: {errors}")
+
+    def test_ios_plist_lists_orientations_for_ipad(self) -> None:
+        text = (vt.TEMPLATES / "ios-Info.plist.in").read_text(encoding="utf-8")
+        broken = vt.re.sub(
+            r"<key>UISupportedInterfaceOrientations~ipad</key>\s*<array>.*?</array>",
+            "",
+            text,
+            flags=vt.re.S,
+        )
+        errors = vt.validate_template("ios-Info.plist.in", broken, self.mapping)
+        self.assertTrue(any("orientations" in e for e in errors), f"got: {errors}")
+
     def test_desktop_entry_syntax_checked(self) -> None:
         desktop = (vt.TEMPLATES / "app.desktop.in").read_text(encoding="utf-8")
         broken = desktop + "\nInvalidLineWithoutEquals\n"
