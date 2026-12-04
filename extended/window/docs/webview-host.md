@@ -289,7 +289,7 @@ exceptions or RTTI like windows-shared's `win32_dcomp.cpp`, with its surface in
   controller follows the host's size. A failure, a missing runtime among them, is reported
   later, never from inside `create`.
 - **Hosting:** the host `HWND` goes into the slot (the slot already makes the view `HWND` a child
-  of its container). This works on both the GDI and the DirectComposition route: a child window
+  of its container). This works on the DirectComposition route, the window's only one: a child window
   has its own redirection. If the §9 placement probe shows the holes failing on the DComp route,
   the backend moves to visual hosting (`ICoreWebView2CompositionController` into the window's
   DComp tree) in place of the child window, not beside it.

@@ -135,13 +135,12 @@ static int dxc_resize_draw_here(const struct dxc_resize *resize) {
  * size given outside a drag (maximise, restore, a snap, any SetWindowPos) is applied to
  * the window first and reaches WM_SIZE only afterwards, and whatever WM_SIZE then draws
  * takes as long as a frame takes. For that long DWM can compose the new rectangle with
- * the picture drawn for the old one: the swapchain's child window keeps its old size and
- * is cut by the new rectangle, or the window's own surface keeps its old pixels in the
- * top left. Drawing the frame here, before the rectangle changes, leaves WM_SIZE only the
- * copy, which is short enough to land before DWM composes again.
+ * the picture drawn for the old one, cut by the new rectangle. Drawing the frame here,
+ * before the rectangle changes, leaves WM_SIZE only the commit, which is short enough to
+ * land before DWM composes again.
  *
  * Only where the frame can be drawn on the CPU (raster: the renderer draws resize frames
- * into the bitmap the window copies), only outside a drag (the drag draws in WM_SIZE, and
+ * into the bitmap the window writes into its composition surface), only outside a drag (the drag draws in WM_SIZE, and
  * a draw here would wait one composition per step), never while a frame is already being
  * drawn, never for an empty client area (minimised), and only for a size that differs
  * from the one the window has now and from the one last shown.
@@ -173,7 +172,7 @@ static int dxc_resize_predraw_wanted(const struct dxc_resize *resize, int raster
  *
  * Only inside a drag, only with CPU frames, never while a frame is being drawn, never for
  * an empty client area, only for a size that differs from the one the window has, and not
- * where it was turned off ([enabled], DXC_DRAG_PREDRAW=0).
+ * where [enabled] is 0 (the window always passes 1; the tests pass 0).
  */
 static int dxc_resize_drag_predraw_wanted(const struct dxc_resize *resize, int raster, int drawing,
                                           int enabled, int32_t width, int32_t height,
@@ -187,24 +186,6 @@ static int dxc_resize_drag_predraw_wanted(const struct dxc_resize *resize, int r
 // The first build of the Windows 11 generation of the desktop compositor. Server 2022
 // (20348) and every Windows 10 are below it; Windows 11 and Server 2025 (26100) are not.
 #define DXC_WINDOWS_11_BUILD 22000
-
-/**
- * Whether a step of a drag drawn ahead waits for one composition before the window takes
- * its size, so the size change and the copy that follows it start a composition interval
- * together rather than straddle one.
- *
- * The wait costs up to one composition per step, which is the pace the GPU path has. It is
- * taken on every build. It was once taken only on the Windows 10 generation of the
- * compositor (build below DXC_WINDOWS_11_BUILD), where 15 of 24 drags showed the fault, but
- * the Windows 11 generation shows it too, in 1 of 24 drags (a shrinking step of a right-edge
- * drag on windows-2025, compose-rust#926), and a picture cut by its window is worse than a
- * slower step (owner, 2026-11-22). [asked] 0 never waits (DXC_DRAG_FLUSH=0, for comparing);
- * anything else waits. [build] is kept for the log line and no longer decides.
- */
-static int dxc_resize_drag_flush_wanted(int asked, uint32_t build) {
-    (void)build;
-    return asked != 0;
-}
 
 /**
  * A frame drawn ahead of a size change and waiting for the size to arrive, or nothing

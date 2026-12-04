@@ -227,8 +227,8 @@ class Win32NativeWindow private constructor(
         /**
          * Opens the window on this thread, which is then the thread its messages arrive on.
          *
-         * Null where this machine has no Direct3D 12 adapter (set `DXC_D3D12_WARP=1` to use
-         * the software one): a machine without one is not a mistake in the caller.
+         * Null where no Direct3D 12 device can be made, not even on WARP, which the window takes
+         * on its own where there is no hardware adapter: that is not a mistake in the caller.
          */
         fun open(title: String, width: Int, height: Int): Win32NativeWindow? = memScoped {
             val out = alloc<dxc_native_window>()

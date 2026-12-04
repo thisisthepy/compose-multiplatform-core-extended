@@ -24,7 +24,7 @@ struct dxc_dcomp {
     IDCompositionDesktopDevice *device;
     IDCompositionTarget *target;
     IDCompositionVisual2 *visual;
-    // The backing (DXC_DCOMP_BACKING, on unless 0): the target's root holds a visual filled
+    // The backing: the target's root holds a visual filled
     // with one colour, scaled far past any window, behind the frame's visual, so wherever the
     // window's rectangle reaches past the frame on screen (a grown rectangle composed before
     // the commit with its larger frame) DWM shows that colour instead of the desktop behind the
@@ -158,9 +158,13 @@ DWORD os_build() {
 // The device of an interop compositor, with its Partner6. False, with why_plain set, where any
 // piece is missing or refuses; nothing is left behind then.
 bool make_synchronized_device(dxc_dcomp *comp) {
-    const char *asked = getenv("DXC_DCOMP_SYNC");
-    if (asked != nullptr && strcmp(asked, "0") == 0) {
-        comp->why_plain = "DXC_DCOMP_SYNC=0";
+    // Test-only: DXC_TEST_ONLY_PLAIN_COMMIT=1 makes every commit plain on Windows 11, so the
+    // probe can measure the Windows 10 split (README, "The known limit before Windows 11") on a
+    // runner whose border judges work. Not a product setting: no shipped app sets it, and it is
+    // the only variable the window reads that changes a commit (c/test/one-path-check.sh).
+    const char *test_only = getenv("DXC_TEST_ONLY_PLAIN_COMMIT");
+    if (test_only != nullptr && strcmp(test_only, "1") == 0) {
+        comp->why_plain = "DXC_TEST_ONLY_PLAIN_COMMIT=1 (test only)";
         return false;
     }
     if (os_build() < synchronized_min_build) {
@@ -324,11 +328,6 @@ HRESULT fill_backing(dxc_dcomp *comp, uint32_t bgra) {
 // of it. On any failure the backing is left out and the frame's visual is the root, as before.
 // The answers are logged once a tree.
 HRESULT build_backing(dxc_dcomp *comp) {
-    const char *asked = getenv("DXC_DCOMP_BACKING");
-    if (asked != nullptr && strcmp(asked, "0") == 0) {
-        fprintf(stderr, "compose-rust: dcomp: no backing under the frame (DXC_DCOMP_BACKING=0)\n");
-        return S_FALSE;
-    }
     HRESULT root = comp->device->CreateVisual(&comp->root);
     HRESULT backing = SUCCEEDED(root) ? comp->device->CreateVisual(&comp->backing) : E_ABORT;
     HRESULT surface = SUCCEEDED(backing) ? comp->factory->CreateSurface(8, 8, DXGI_FORMAT_B8G8R8A8_UNORM,

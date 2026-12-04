@@ -69,14 +69,14 @@ int dxc_dcomp_commit(dxc_dcomp *comp);
  * Sets the colour of the backing behind the frame (BGRA as the frame's bitmap; alpha is made
  * opaque), shown wherever the window's rectangle reaches past the frame on screen. Takes effect
  * at the next commit, with the frame. Filled again only when the colour changes. Zero on
- * success, 1 with no backing (DXC_DCOMP_BACKING=0, or it could not be made), 2 on a failed fill.
+ * success, 1 with no backing (it could not be made), 2 on a failed fill.
  */
 int dxc_dcomp_set_backing(dxc_dcomp *comp, uint32_t bgra);
 
 /**
  * NULL when the device is an interop compositor's whose commits can carry a window's resize token
  * (Windows 11), so DWM holds the window's new rectangle until the frame of that size is committed;
- * otherwise why not (DXC_DCOMP_SYNC=0, an older Windows, a missing piece), and every commit is plain.
+ * otherwise why not (an older Windows, a missing piece, or the test-only DXC_TEST_ONLY_PLAIN_COMMIT=1), and every commit is plain.
  */
 const char *dxc_dcomp_synchronized(dxc_dcomp *comp);
 /**
