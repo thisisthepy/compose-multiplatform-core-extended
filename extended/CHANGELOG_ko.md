@@ -3,6 +3,17 @@
 `compose/` 아래의 upstream 변경 기록은 upstream 의 것입니다. 이 문서는 이 포크가 더한 모듈의 변경을 적습니다.
 영어판은 [CHANGELOG.md](CHANGELOG.md) 입니다.
 
+## 출시 전
+
+### 디자인 시스템 (`org.thisisthepy.compose.designsystem`)
+
+- **추가.** `ColorRole.StackFrameHighlight` 와 `ColorRole.FocusedStackFrameHighlight` (47, 48,
+  `HoverHighlight` 다음): 디버거가 멈춘 스택 프레임 줄과 포커스된 프레임 줄 뒤에 칠하는 비치는
+  강조색입니다 (compose-rust #1082). 모든 시스템이 Code-OSS 의 `editor.stackFrameHighlightBackground`
+  (밝은 모드 `0x33FFFF66`, 어두운 모드 `0x33FFFF00`)와 `editor.focusedStackFrameHighlightBackground`
+  (밝은 모드 `0x73CEE7CE`, 어두운 모드 `0x4D7ABD7A`)를 ARGB 로 그대로 씁니다. Liquid Glass 는
+  Cupertino 의 값을 씁니다. (#415)
+
 ## 1.13.0-rc01-ext.2 (2026-12-05)
 
 ### Compose 모듈 (`org.thisisthepy.compose`)

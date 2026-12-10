@@ -3,6 +3,17 @@
 The upstream changelogs under `compose/` stay upstream's. This one is for the modules this fork
 adds: the window modules, the design systems, the skiko scripts and the packaging templates.
 
+## Unreleased
+
+### Design systems (`org.thisisthepy.compose.designsystem`)
+
+- **New.** `ColorRole.StackFrameHighlight` and `ColorRole.FocusedStackFrameHighlight` (47 and 48,
+  after `HoverHighlight`), the see-through highlight behind a debugger's paused stack frame line
+  and its focused frame (compose-rust #1082). Every system takes Code-OSS's own
+  `editor.stackFrameHighlightBackground` (`0x33FFFF66` light, `0x33FFFF00` dark) and
+  `editor.focusedStackFrameHighlightBackground` (`0x73CEE7CE` light, `0x4D7ABD7A` dark), as
+  ARGB. Liquid Glass takes Cupertino's. (#415)
+
 ## 1.13.0-rc01-ext.2 (2026-12-05)
 
 ### Compose modules (`org.thisisthepy.compose`)
