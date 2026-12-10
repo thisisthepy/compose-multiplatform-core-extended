@@ -31,6 +31,11 @@ jobs:
       - name: Setup Xcode
         uses: ./.github/actions/setup-xcode
 
+      # No build: the klib check below covers mingwX64 (the skiko step comes before it and no
+      # target is turned off), and the modules with a mingwX64 target list it in their dumps (#120).
+      - name: The klib check covers mingwX64
+        run: extended/compose/tests/public-api-mingw.test.sh
+
       # The fork compiles Compose for mingwX64 too, against a skiko that skiko does not publish
       # for it. Only the Kotlin half is needed to compile (and dump) a klib's API; it goes to the
       # local Maven repository, which the build reads skiko from first (buildSrc-fork/repos.gradle).
