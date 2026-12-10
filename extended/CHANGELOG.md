@@ -3,6 +3,18 @@
 The upstream changelogs under `compose/` stay upstream's. This one is for the modules this fork
 adds: the window modules, the design systems, the skiko scripts and the packaging templates.
 
+## Unreleased (1.13.0-ext.1)
+
+### Base and coordinates
+
+- **Change.** The fork is on JetBrains' stable `v1.13.0` (upstream `81dc27113bb`; Jetpack Compose
+  1.13.0 and Material 3 1.5.0 redirects, Kotlin 2.4.20 and skiko 0.156.1 unchanged from rc01), and
+  everything publishes as `1.13.0-ext.1` (#350). The rc line ends at `1.13.0-rc01-ext.2`: there is
+  no rc-to-stable compatibility layer and the rc versions are not republished. A consumer moves its
+  one version.
+- **Removed.** Upstream's stable drops Material 3's experimental `ComponentStyles` and
+  `ComponentProperties` (androidx material3 1.5.0); code that used them from rc01 no longer compiles.
+
 ## 1.13.0-rc01-ext.2 (2026-12-05)
 
 ### Compose modules (`org.thisisthepy.compose`)
