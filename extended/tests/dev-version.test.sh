@@ -11,7 +11,7 @@ trap 'rm -rf "$work"' EXIT
 failures=0
 fail() { echo "  FAIL: $1" >&2; failures=$((failures + 1)); }
 
-base=1.13.0-rc01-ext.2
+base=1.13.0-ext.1
 root="$work/repo"
 mkdir -p "$root/extended/window/scene" "$root/extended/design-systems" "$root/extended/skiko" \
     "$root/extended/window/scripts" "$root/extended/window/docs"
