@@ -471,9 +471,11 @@ class LayeringIsVisibleTest {
      */
     @Test
     fun fr13_2_stack_frame_highlights_are_code_oss_own() {
-        assertEquals(46, ColorRole.HoverHighlight.ordinal)
-        assertEquals(47, ColorRole.StackFrameHighlight.ordinal)
-        assertEquals(48, ColorRole.FocusedStackFrameHighlight.ordinal)
+        // compose-rust counts ColorRole from 1: its 46, 47 and 48 are ordinals 45, 46 and 47.
+        assertEquals(45, ColorRole.HoverHighlight.ordinal)
+        assertEquals(ColorRole.HoverHighlight.ordinal + 1, ColorRole.StackFrameHighlight.ordinal)
+        assertEquals(ColorRole.HoverHighlight.ordinal + 2, ColorRole.FocusedStackFrameHighlight.ordinal)
+        assertEquals(ColorRole.FocusedStackFrameHighlight, ColorRole.entries.last())
         val expected = mapOf(
             ColorRole.StackFrameHighlight to (0x33FFFF66L to 0x33FFFF00L),
             ColorRole.FocusedStackFrameHighlight to (0x73CEE7CEL to 0x4D7ABD7AL),
