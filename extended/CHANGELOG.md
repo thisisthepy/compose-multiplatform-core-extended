@@ -7,8 +7,8 @@ adds: the window modules, the design systems, the skiko scripts and the packagin
 
 ### Design systems (`org.thisisthepy.compose.designsystem`)
 
-- **New.** `ColorRole.StackFrameHighlight` and `ColorRole.FocusedStackFrameHighlight` (47 and 48,
-  after `HoverHighlight`), the see-through highlight behind a debugger's paused stack frame line
+- **New.** `ColorRole.StackFrameHighlight` and `ColorRole.FocusedStackFrameHighlight` (compose-rust's 47 and
+  48, ordinals 46 and 47, after `HoverHighlight`), the see-through highlight behind a debugger's paused stack frame line
   and its focused frame (compose-rust #1082). Every system takes Code-OSS's own
   `editor.stackFrameHighlightBackground` (`0x33FFFF66` light, `0x33FFFF00` dark) and
   `editor.focusedStackFrameHighlightBackground` (`0x73CEE7CE` light, `0x4D7ABD7A` dark), as
