@@ -116,6 +116,8 @@ class CupertinoDesignSystem private constructor(
         ColorRole.DiffAddedEmphasis,
         ColorRole.DiffRemovedEmphasis,
         ColorRole.HoverHighlight,
+        ColorRole.StackFrameHighlight,
+        ColorRole.FocusedStackFrameHighlight,
         -> codeColor(role, isDark)
     }
 
@@ -453,6 +455,8 @@ private val LIGHT_CODE: Map<ColorRole, Color> = mapOf(
     ColorRole.DiffAddedEmphasis to Color(0xFFB5D7C1),
     ColorRole.DiffRemovedEmphasis to Color(0xFFF0B3B9),
     ColorRole.HoverHighlight to Color(0x26007AFF),
+    ColorRole.StackFrameHighlight to Color(0x33FFFF66),
+    ColorRole.FocusedStackFrameHighlight to Color(0x73CEE7CE),
 )
 
 private val DARK_CODE: Map<ColorRole, Color> = mapOf(
@@ -479,6 +483,8 @@ private val DARK_CODE: Map<ColorRole, Color> = mapOf(
     ColorRole.DiffAddedEmphasis to Color(0xFF246435),
     ColorRole.DiffRemovedEmphasis to Color(0xFF773D3B),
     ColorRole.HoverHighlight to Color(0x400A84FF),
+    ColorRole.StackFrameHighlight to Color(0x33FFFF00),
+    ColorRole.FocusedStackFrameHighlight to Color(0x4D7ABD7A),
 )
 
 private fun codeColor(role: ColorRole, dark: Boolean): Color =

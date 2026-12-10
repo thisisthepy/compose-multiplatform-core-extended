@@ -122,6 +122,8 @@ class GnomeDesignSystem private constructor(
         ColorRole.DiffAddedEmphasis -> Color(0xFFA5C4C5)
         ColorRole.DiffRemovedEmphasis -> Color(0xFFD9B2AF)
         ColorRole.HoverHighlight -> Color(0x263584E4)
+        ColorRole.StackFrameHighlight -> Color(0x33FFFF66)
+        ColorRole.FocusedStackFrameHighlight -> Color(0x73CEE7CE)
     }
 
     private fun darkColor(role: ColorRole): Color = when (role) {
@@ -179,6 +181,8 @@ class GnomeDesignSystem private constructor(
         ColorRole.DiffAddedEmphasis -> Color(0xFF3F6F69)
         ColorRole.DiffRemovedEmphasis -> Color(0xFF835E58)
         ColorRole.HoverHighlight -> Color(0x403584E4)
+        ColorRole.StackFrameHighlight -> Color(0x33FFFF00)
+        ColorRole.FocusedStackFrameHighlight -> Color(0x4D7ABD7A)
     }
 
     /**

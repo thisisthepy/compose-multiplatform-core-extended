@@ -105,6 +105,8 @@ class FluentDesignSystem private constructor(
         ColorRole.DiffAddedEmphasis,
         ColorRole.DiffRemovedEmphasis,
         ColorRole.HoverHighlight,
+        ColorRole.StackFrameHighlight,
+        ColorRole.FocusedStackFrameHighlight,
         -> codeColor(role, isDark)
     }
 
@@ -373,6 +375,8 @@ private val LIGHT_CODE: Map<ColorRole, Color> = mapOf(
     ColorRole.DiffAddedEmphasis to Color(0xFFD7E8B1),
     ColorRole.DiffRemovedEmphasis to Color(0xFFFF9999),
     ColorRole.HoverHighlight to Color(0x26ADD6FF),
+    ColorRole.StackFrameHighlight to Color(0x33FFFF66),
+    ColorRole.FocusedStackFrameHighlight to Color(0x73CEE7CE),
 )
 
 private val DARK_CODE: Map<ColorRole, Color> = mapOf(
@@ -399,6 +403,8 @@ private val DARK_CODE: Map<ColorRole, Color> = mapOf(
     ColorRole.DiffAddedEmphasis to Color(0xFF536232),
     ColorRole.DiffRemovedEmphasis to Color(0xFF771B1B),
     ColorRole.HoverHighlight to Color(0x40264F78),
+    ColorRole.StackFrameHighlight to Color(0x33FFFF00),
+    ColorRole.FocusedStackFrameHighlight to Color(0x4D7ABD7A),
 )
 
 private fun codeColor(role: ColorRole, dark: Boolean): Color =
