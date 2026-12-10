@@ -6,6 +6,9 @@
 # native/linux-scene is not listed: it depends on the scene's Linux targets, and the workflows
 # that build this whole project build the scene for the JVM or macOS only. The Linux workflow
 # and scripts/publish-native-linux.sh write a project of the Linux modules with it.
+#
+# native/windows is not listed either, for the same reason: it depends on the scene's mingwX64
+# target. The windows job of extended-publish.yml builds it (scripts/windows_publish_project.py).
 modules:
   - common
   - native/macos

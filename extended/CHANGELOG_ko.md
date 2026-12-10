@@ -3,6 +3,18 @@
 `compose/` 아래의 upstream 변경 기록은 upstream 의 것입니다. 이 문서는 이 포크가 더한 모듈의 변경을 적습니다.
 영어판은 [CHANGELOG.md](CHANGELOG.md) 입니다.
 
+## Unreleased
+
+### 창 모듈 (`org.thisisthepy.compose.window`)
+
+- **기능.** `native/windows`(새 모듈, `org.thisisthepy.compose.window:native-windows`, `mingwX64`):
+  `windows-shared` 의 Kotlin/Native Win32 창 위의 Compose 장면입니다. `windowsWindowSurface` 는 창의
+  스왑체인에 Direct3D 12 위의 Skia 로 그리고, 가장자리를 끄는 동안은 창의 비트맵에 CPU 로 그립니다.
+  `runWindowsWindow` 는 `runMacosWindow` 처럼 창을 열고 돌립니다. `scene` 에 `mingwX64` 가 더해지고,
+  `Win32WindowPlatform.nativeWindow` 가 연 `Win32NativeWindow` 를 줍니다. "Extended publish" 워크플로는
+  새 `windows` 잡(windows-2022)에서 `native-windows` 와 `windows-shared` 를 배포하고 번들에 둘 다
+  요구합니다. `window/docs/native-windows.md` 를 보세요. (#343)
+
 ## 1.13.0-rc01-ext.2 (2026-12-05)
 
 ### Compose 모듈 (`org.thisisthepy.compose`)

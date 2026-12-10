@@ -3,6 +3,19 @@
 The upstream changelogs under `compose/` stay upstream's. This one is for the modules this fork
 adds: the window modules, the design systems, the skiko scripts and the packaging templates.
 
+## Unreleased
+
+### Window modules (`org.thisisthepy.compose.window`)
+
+- **Feature.** `native/windows` (new module, `org.thisisthepy.compose.window:native-windows`,
+  `mingwX64`): the Compose scene on the Kotlin/Native Win32 window of `windows-shared`.
+  `windowsWindowSurface` draws with Skia over Direct3D 12 on the window's swapchain, and on the
+  CPU into the window's bitmap while an edge is dragged; `runWindowsWindow` opens and runs a
+  window as `runMacosWindow` does. `scene` gains `mingwX64`, and `Win32WindowPlatform.nativeWindow`
+  gives the opened `Win32NativeWindow`. The "Extended publish" workflow publishes `native-windows`
+  and `windows-shared` from a new `windows` job (windows-2022) and requires both in the bundle.
+  See `window/docs/native-windows.md`. (#343)
+
 ## 1.13.0-rc01-ext.2 (2026-12-05)
 
 ### Compose modules (`org.thisisthepy.compose`)
