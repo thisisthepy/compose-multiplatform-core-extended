@@ -1,0 +1,54 @@
+# The Compose scene on the Kotlin/Native Windows window: Skia over the Direct3D 12 swapchain of
+# windows-shared's Win32 window, the counterpart of native/macos's Metal surface and
+# native/linux-scene's GLX one (docs/native-windows.md).
+#
+# windows-shared stays the window and names no Compose; this module is what a Compose
+# application on Windows links. The window's C is not in any klib: the application's final link
+# is MSVC's and takes the objects of windows-shared/c (windows-shared/README.md, "Linking").
+#
+# Not in project.yaml, which the JVM and macOS workflows build whole with the scene narrowed to
+# their own targets. The windows job of extended-publish.yml builds, tests and publishes it in a
+# project of windows-shared and this module (scripts/windows_publish_project.py).
+product:
+  type: lib
+  platforms: [ mingwX64 ]
+
+repositories:
+  - id: mavenLocal
+    url: mavenLocal
+    publish: true
+
+# Compose's compiler plugin through the template rather than `compose: enabled`, which would add
+# JetBrains' runtime and components-resources and with them JetBrains' Compose next to the fork's.
+apply:
+  - ../../compose.module-template.yaml
+
+dependencies:
+  - ../../common
+  - ../../windows-shared
+  - ../../scene
+
+test-dependencies:
+  - $kotlin.test
+
+settings:
+  publishing:
+    enabled: true
+    group: org.thisisthepy.compose.window
+    artifactId: native-windows
+    version: 1.13.0-rc01-ext.2
+  kotlin:
+    # The klib takes its Maven coordinates as its unique_name, like the other window modules.
+    freeCompilerArgs:
+      - -module-name
+      - org.thisisthepy.compose.window:native-windows
+      - -Xklib-duplicated-unique-name-strategy=allow-first-with-warning
+    optIns:
+      - kotlinx.cinterop.ExperimentalForeignApi
+
+test-settings:
+  kotlin:
+    freeCompilerArgs:
+      - -module-name
+      - org.thisisthepy.compose.window:native-windows-test
+      - -Xklib-duplicated-unique-name-strategy=allow-first-with-warning

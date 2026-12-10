@@ -105,7 +105,7 @@ class PublishWorkflowTest(unittest.TestCase):
         runs = run_text(job)
         order = [
             "windows_publish_project.py write",
-            "kotlin.bat test -m native/windows",
+            "kotlin.bat test -m windows",
             "kotlin.bat publish mavenLocal",
             "windows_publish_project.py restore",
         ]

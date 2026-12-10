@@ -53,7 +53,7 @@ The "Extended publish" workflow publishes it from a job of its own, `windows` (w
    `scripts/windows_publish_project.py write`: a project of `windows-shared` and
    `native/windows` only, with `common` and `scene` named by their published coordinates, so
    neither is published again with one target. It builds and tests `native/windows`, publishes
-   with `kotlin.bat publish mavenLocal`, puts the files back (`restore`) and uploads
+   with `kotlin.bat test -m windows` and `kotlin.bat publish mavenLocal`, puts the files back (`restore`) and uploads
    `repo-windows`.
 3. The bundle stages `repo-windows` after `repo-macos`, requires
    `org.thisisthepy.compose.window:native-windows` and `:windows-shared`, and the consumer check

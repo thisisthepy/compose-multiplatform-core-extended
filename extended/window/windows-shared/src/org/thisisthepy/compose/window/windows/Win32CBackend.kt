@@ -63,7 +63,7 @@ import org.thisisthepy.compose.window.windows.c.dxc_native_window_set_visibility
  * selected one, so every call here selects its window first; the tests of the platform use a
  * backend of their own and never reach this file.
  */
-internal class Win32CWindowBackend(private val native: Win32NativeWindow) : Win32WindowBackend {
+internal class Win32CWindowBackend(internal val native: Win32NativeWindow) : Win32WindowBackend {
     private var released = false
 
     private inline fun <T> on(whenReleased: T, block: () -> T): T {

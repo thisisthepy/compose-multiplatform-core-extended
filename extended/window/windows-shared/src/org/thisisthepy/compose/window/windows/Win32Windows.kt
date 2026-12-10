@@ -248,6 +248,13 @@ class Win32WindowPlatform internal constructor(
         }
     }
 
+    /**
+     * The opened window's handles (HWND, device, queue, adapter, swapchain), for what draws into
+     * it, such as native-windows' Direct3D surface. Null before [open], after [close], and for a
+     * backend that is not the shared C window.
+     */
+    val nativeWindow: Win32NativeWindow? get() = (window as? Win32CWindowBackend)?.native
+
     override fun measure(): WindowMeasurement = window?.measure() ?: WindowMeasurement(0, 0, 1f)
 
     override fun requestFrame() {
