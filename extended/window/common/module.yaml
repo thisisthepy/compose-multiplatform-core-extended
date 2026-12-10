@@ -23,7 +23,7 @@ settings:
     enabled: true
     group: org.thisisthepy.compose.window
     artifactId: common
-    version: 1.13.0-rc01-ext.2
+    version: 1.13.0-ext.1
   kotlin:
     # A klib's unique_name defaults to the Amper module name, which is the directory name
     # (`common`, `macos`, `linux`). The Kotlin/Native linker refuses two libraries with the

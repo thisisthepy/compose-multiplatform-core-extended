@@ -38,7 +38,7 @@ group its Android variant points at.
 Everything this fork ships is on one version line, so a consumer pins one set: every library
 line in `gradle.properties`, the window modules, skiko-awt and the Gradle plugin of
 thisisthepy/compose-multiplatform-extended all publish as `<Compose Multiplatform version>-ext.<N>`,
-today `1.13.0-rc01-ext.2`.
+today `1.13.0-ext.1`.
 
 - `N` counts this fork's releases on that Compose, from 1. A release raises it everywhere in
   one commit, and the commit is tagged.
@@ -47,8 +47,8 @@ today `1.13.0-rc01-ext.2`.
 - A version without the suffix is refused when the build is configured.
 - The upstream version each line's sources are is kept in `gradle.properties`
   (`extended.upstream.version.<LINE>`) and written into every published POM's description
-  ("Upstream version: 1.13.0-rc01 (COMPOSE_MATERIAL3 line)."). It is what JetBrains published
-  the same sources as in Compose Multiplatform 1.13.0-rc01, Compose and Material 3; for Material 3
+  ("Upstream version: 1.13.0 (COMPOSE_MATERIAL3 line)."). It is what JetBrains published
+  the same sources as in Compose Multiplatform 1.13.0, Compose and Material 3; for Material 3
   Adaptive, Navigation and Navigation 3, which JetBrains releases on their own, it is the
   androidx version they are copied from. The build reads a line's version with that upstream meaning, so
   Material 3 is still an alpha to every check that asks.
@@ -79,46 +79,46 @@ A release on Maven Central leaves out the targets no consumer uses: tvOS, watchO
 targets the release carries. The check skips the same targets. See "Releases on Maven Central"
 in README.md.
 
-| Line | JetBrains, Compose Multiplatform 1.13.0-rc01 | This fork |
+| Line | JetBrains, Compose Multiplatform 1.13.0 | This fork |
 |---|---|---|
-| `COMPOSE` | `org.jetbrains.compose.animation:animation:1.13.0-rc01` | `org.thisisthepy.compose.animation:animation:1.13.0-rc01-ext.2` |
-| `COMPOSE` | `org.jetbrains.compose.animation:animation-core:1.13.0-rc01` | `org.thisisthepy.compose.animation:animation-core:1.13.0-rc01-ext.2` |
-| `COMPOSE` | `org.jetbrains.compose.animation:animation-graphics:1.13.0-rc01` | `org.thisisthepy.compose.animation:animation-graphics:1.13.0-rc01-ext.2` |
-| `COMPOSE` | `org.jetbrains.compose.foundation:foundation:1.13.0-rc01` | `org.thisisthepy.compose.foundation:foundation:1.13.0-rc01-ext.2` |
-| `COMPOSE` | `org.jetbrains.compose.foundation:foundation-layout:1.13.0-rc01` | `org.thisisthepy.compose.foundation:foundation-layout:1.13.0-rc01-ext.2` |
-| `COMPOSE` | `org.jetbrains.compose.material:material:1.13.0-rc01` | `org.thisisthepy.compose.material:material:1.13.0-rc01-ext.2` |
-| `COMPOSE` | `org.jetbrains.compose.material:material-icons-core:1.13.0-rc01` | `org.thisisthepy.compose.material:material-icons-core:1.13.0-rc01-ext.2` |
-| `COMPOSE` | `org.jetbrains.compose.material:material-navigation:1.13.0-rc01` | `org.thisisthepy.compose.material:material-navigation:1.13.0-rc01-ext.2` |
-| `COMPOSE` | `org.jetbrains.compose.material:material-ripple:1.13.0-rc01` | `org.thisisthepy.compose.material:material-ripple:1.13.0-rc01-ext.2` |
-| `COMPOSE` | `org.jetbrains.compose.runtime:runtime:1.13.0-rc01` | `org.thisisthepy.compose.runtime:runtime:1.13.0-rc01-ext.2` |
-| `COMPOSE` | `org.jetbrains.compose.runtime:runtime-saveable:1.13.0-rc01` | `org.thisisthepy.compose.runtime:runtime-saveable:1.13.0-rc01-ext.2` |
-| `COMPOSE` | `org.jetbrains.compose.ui:ui:1.13.0-rc01` | `org.thisisthepy.compose.ui:ui:1.13.0-rc01-ext.2` |
-| `COMPOSE` | `org.jetbrains.compose.ui:ui-skiko:1.13.0-rc01` | `org.thisisthepy.compose.ui:ui-skiko:1.13.0-rc01-ext.2` |
-| `COMPOSE` | `org.jetbrains.compose.ui:ui-geometry:1.13.0-rc01` | `org.thisisthepy.compose.ui:ui-geometry:1.13.0-rc01-ext.2` |
-| `COMPOSE` | `org.jetbrains.compose.ui:ui-backhandler:1.13.0-rc01` | `org.thisisthepy.compose.ui:ui-backhandler:1.13.0-rc01-ext.2` |
-| `COMPOSE` | `org.jetbrains.compose.ui:ui-graphics:1.13.0-rc01` | `org.thisisthepy.compose.ui:ui-graphics:1.13.0-rc01-ext.2` |
-| `COMPOSE` | `org.jetbrains.compose.ui:ui-test:1.13.0-rc01` | `org.thisisthepy.compose.ui:ui-test:1.13.0-rc01-ext.2` |
-| `COMPOSE` | `org.jetbrains.compose.ui:ui-test-junit4:1.13.0-rc01` | `org.thisisthepy.compose.ui:ui-test-junit4:1.13.0-rc01-ext.2` |
-| `COMPOSE` | `org.jetbrains.compose.ui:ui-text:1.13.0-rc01` | `org.thisisthepy.compose.ui:ui-text:1.13.0-rc01-ext.2` |
-| `COMPOSE` | `org.jetbrains.compose.ui:ui-tooling:1.13.0-rc01` | `org.thisisthepy.compose.ui:ui-tooling:1.13.0-rc01-ext.2` |
-| `COMPOSE` | `org.jetbrains.compose.ui:ui-tooling-data:1.13.0-rc01` | `org.thisisthepy.compose.ui:ui-tooling-data:1.13.0-rc01-ext.2` |
-| `COMPOSE` | `org.jetbrains.compose.ui:ui-tooling-preview:1.13.0-rc01` | `org.thisisthepy.compose.ui:ui-tooling-preview:1.13.0-rc01-ext.2` |
-| `COMPOSE` | `org.jetbrains.compose.ui:ui-uikit:1.13.0-rc01` | `org.thisisthepy.compose.ui:ui-uikit:1.13.0-rc01-ext.2` |
-| `COMPOSE` | `org.jetbrains.compose.ui:ui-unit:1.13.0-rc01` | `org.thisisthepy.compose.ui:ui-unit:1.13.0-rc01-ext.2` |
-| `COMPOSE` | `org.jetbrains.compose.ui:ui-util:1.13.0-rc01` | `org.thisisthepy.compose.ui:ui-util:1.13.0-rc01-ext.2` |
-| `COMPOSE` | `org.jetbrains.compose.desktop:desktop:1.13.0-rc01` | `org.thisisthepy.compose.desktop:desktop:1.13.0-rc01-ext.2` |
-| `COMPOSE_MATERIAL3` | `org.jetbrains.compose.material3:material3:1.13.0-rc01` | `org.thisisthepy.compose.material3:material3:1.13.0-rc01-ext.2` |
-| `COMPOSE_MATERIAL3` | `org.jetbrains.compose.material3:material3-ripple:1.13.0-rc01` | `org.thisisthepy.compose.material3:material3-ripple:1.13.0-rc01-ext.2` |
-| `COMPOSE_MATERIAL3` | `org.jetbrains.compose.material3:material3-window-size-class:1.13.0-rc01` | `org.thisisthepy.compose.material3:material3-window-size-class:1.13.0-rc01-ext.2` |
-| `COMPOSE_MATERIAL3` | `org.jetbrains.compose.material3:material3-adaptive-navigation-suite:1.13.0-rc01` | `org.thisisthepy.compose.material3:material3-adaptive-navigation-suite:1.13.0-rc01-ext.2` |
-| `COMPOSE_MATERIAL3_ADAPTIVE` | `org.jetbrains.compose.material3.adaptive:adaptive:1.3.0-beta02` | `org.thisisthepy.compose.material3.adaptive:adaptive:1.13.0-rc01-ext.2` |
-| `COMPOSE_MATERIAL3_ADAPTIVE` | `org.jetbrains.compose.material3.adaptive:adaptive-layout:1.3.0-beta02` | `org.thisisthepy.compose.material3.adaptive:adaptive-layout:1.13.0-rc01-ext.2` |
-| `COMPOSE_MATERIAL3_ADAPTIVE` | `org.jetbrains.compose.material3.adaptive:adaptive-navigation:1.3.0-beta02` | `org.thisisthepy.compose.material3.adaptive:adaptive-navigation:1.13.0-rc01-ext.2` |
-| `COMPOSE_MATERIAL3_ADAPTIVE` | `org.jetbrains.compose.material3.adaptive:adaptive-navigation3:1.3.0-beta02` | `org.thisisthepy.compose.material3.adaptive:adaptive-navigation3:1.13.0-rc01-ext.2` |
-| `NAVIGATION` | `org.jetbrains.androidx.navigation:navigation-compose:2.10.0-alpha05` | `org.thisisthepy.compose.androidx.navigation:navigation-compose:1.13.0-rc01-ext.2` |
-| `NAVIGATION` | `org.jetbrains.androidx.navigation:navigation-common:2.10.0-alpha05` | `org.thisisthepy.compose.androidx.navigation:navigation-common:1.13.0-rc01-ext.2` |
-| `NAVIGATION` | `org.jetbrains.androidx.navigation:navigation-runtime:2.10.0-alpha05` | `org.thisisthepy.compose.androidx.navigation:navigation-runtime:1.13.0-rc01-ext.2` |
-| `NAVIGATION_3` | `org.jetbrains.androidx.navigation3:navigation3-ui:1.2.0-alpha04` | `org.thisisthepy.compose.androidx.navigation3:navigation3-ui:1.13.0-rc01-ext.2` |
+| `COMPOSE` | `org.jetbrains.compose.animation:animation:1.13.0` | `org.thisisthepy.compose.animation:animation:1.13.0-ext.1` |
+| `COMPOSE` | `org.jetbrains.compose.animation:animation-core:1.13.0` | `org.thisisthepy.compose.animation:animation-core:1.13.0-ext.1` |
+| `COMPOSE` | `org.jetbrains.compose.animation:animation-graphics:1.13.0` | `org.thisisthepy.compose.animation:animation-graphics:1.13.0-ext.1` |
+| `COMPOSE` | `org.jetbrains.compose.foundation:foundation:1.13.0` | `org.thisisthepy.compose.foundation:foundation:1.13.0-ext.1` |
+| `COMPOSE` | `org.jetbrains.compose.foundation:foundation-layout:1.13.0` | `org.thisisthepy.compose.foundation:foundation-layout:1.13.0-ext.1` |
+| `COMPOSE` | `org.jetbrains.compose.material:material:1.13.0` | `org.thisisthepy.compose.material:material:1.13.0-ext.1` |
+| `COMPOSE` | `org.jetbrains.compose.material:material-icons-core:1.13.0` | `org.thisisthepy.compose.material:material-icons-core:1.13.0-ext.1` |
+| `COMPOSE` | `org.jetbrains.compose.material:material-navigation:1.13.0` | `org.thisisthepy.compose.material:material-navigation:1.13.0-ext.1` |
+| `COMPOSE` | `org.jetbrains.compose.material:material-ripple:1.13.0` | `org.thisisthepy.compose.material:material-ripple:1.13.0-ext.1` |
+| `COMPOSE` | `org.jetbrains.compose.runtime:runtime:1.13.0` | `org.thisisthepy.compose.runtime:runtime:1.13.0-ext.1` |
+| `COMPOSE` | `org.jetbrains.compose.runtime:runtime-saveable:1.13.0` | `org.thisisthepy.compose.runtime:runtime-saveable:1.13.0-ext.1` |
+| `COMPOSE` | `org.jetbrains.compose.ui:ui:1.13.0` | `org.thisisthepy.compose.ui:ui:1.13.0-ext.1` |
+| `COMPOSE` | `org.jetbrains.compose.ui:ui-skiko:1.13.0` | `org.thisisthepy.compose.ui:ui-skiko:1.13.0-ext.1` |
+| `COMPOSE` | `org.jetbrains.compose.ui:ui-geometry:1.13.0` | `org.thisisthepy.compose.ui:ui-geometry:1.13.0-ext.1` |
+| `COMPOSE` | `org.jetbrains.compose.ui:ui-backhandler:1.13.0` | `org.thisisthepy.compose.ui:ui-backhandler:1.13.0-ext.1` |
+| `COMPOSE` | `org.jetbrains.compose.ui:ui-graphics:1.13.0` | `org.thisisthepy.compose.ui:ui-graphics:1.13.0-ext.1` |
+| `COMPOSE` | `org.jetbrains.compose.ui:ui-test:1.13.0` | `org.thisisthepy.compose.ui:ui-test:1.13.0-ext.1` |
+| `COMPOSE` | `org.jetbrains.compose.ui:ui-test-junit4:1.13.0` | `org.thisisthepy.compose.ui:ui-test-junit4:1.13.0-ext.1` |
+| `COMPOSE` | `org.jetbrains.compose.ui:ui-text:1.13.0` | `org.thisisthepy.compose.ui:ui-text:1.13.0-ext.1` |
+| `COMPOSE` | `org.jetbrains.compose.ui:ui-tooling:1.13.0` | `org.thisisthepy.compose.ui:ui-tooling:1.13.0-ext.1` |
+| `COMPOSE` | `org.jetbrains.compose.ui:ui-tooling-data:1.13.0` | `org.thisisthepy.compose.ui:ui-tooling-data:1.13.0-ext.1` |
+| `COMPOSE` | `org.jetbrains.compose.ui:ui-tooling-preview:1.13.0` | `org.thisisthepy.compose.ui:ui-tooling-preview:1.13.0-ext.1` |
+| `COMPOSE` | `org.jetbrains.compose.ui:ui-uikit:1.13.0` | `org.thisisthepy.compose.ui:ui-uikit:1.13.0-ext.1` |
+| `COMPOSE` | `org.jetbrains.compose.ui:ui-unit:1.13.0` | `org.thisisthepy.compose.ui:ui-unit:1.13.0-ext.1` |
+| `COMPOSE` | `org.jetbrains.compose.ui:ui-util:1.13.0` | `org.thisisthepy.compose.ui:ui-util:1.13.0-ext.1` |
+| `COMPOSE` | `org.jetbrains.compose.desktop:desktop:1.13.0` | `org.thisisthepy.compose.desktop:desktop:1.13.0-ext.1` |
+| `COMPOSE_MATERIAL3` | `org.jetbrains.compose.material3:material3:1.13.0` | `org.thisisthepy.compose.material3:material3:1.13.0-ext.1` |
+| `COMPOSE_MATERIAL3` | `org.jetbrains.compose.material3:material3-ripple:1.13.0` | `org.thisisthepy.compose.material3:material3-ripple:1.13.0-ext.1` |
+| `COMPOSE_MATERIAL3` | `org.jetbrains.compose.material3:material3-window-size-class:1.13.0` | `org.thisisthepy.compose.material3:material3-window-size-class:1.13.0-ext.1` |
+| `COMPOSE_MATERIAL3` | `org.jetbrains.compose.material3:material3-adaptive-navigation-suite:1.13.0` | `org.thisisthepy.compose.material3:material3-adaptive-navigation-suite:1.13.0-ext.1` |
+| `COMPOSE_MATERIAL3_ADAPTIVE` | `org.jetbrains.compose.material3.adaptive:adaptive:1.3.0-beta02` | `org.thisisthepy.compose.material3.adaptive:adaptive:1.13.0-ext.1` |
+| `COMPOSE_MATERIAL3_ADAPTIVE` | `org.jetbrains.compose.material3.adaptive:adaptive-layout:1.3.0-beta02` | `org.thisisthepy.compose.material3.adaptive:adaptive-layout:1.13.0-ext.1` |
+| `COMPOSE_MATERIAL3_ADAPTIVE` | `org.jetbrains.compose.material3.adaptive:adaptive-navigation:1.3.0-beta02` | `org.thisisthepy.compose.material3.adaptive:adaptive-navigation:1.13.0-ext.1` |
+| `COMPOSE_MATERIAL3_ADAPTIVE` | `org.jetbrains.compose.material3.adaptive:adaptive-navigation3:1.3.0-beta02` | `org.thisisthepy.compose.material3.adaptive:adaptive-navigation3:1.13.0-ext.1` |
+| `NAVIGATION` | `org.jetbrains.androidx.navigation:navigation-compose:2.10.0-alpha05` | `org.thisisthepy.compose.androidx.navigation:navigation-compose:1.13.0-ext.1` |
+| `NAVIGATION` | `org.jetbrains.androidx.navigation:navigation-common:2.10.0-alpha05` | `org.thisisthepy.compose.androidx.navigation:navigation-common:1.13.0-ext.1` |
+| `NAVIGATION` | `org.jetbrains.androidx.navigation:navigation-runtime:2.10.0-alpha05` | `org.thisisthepy.compose.androidx.navigation:navigation-runtime:1.13.0-ext.1` |
+| `NAVIGATION_3` | `org.jetbrains.androidx.navigation3:navigation3-ui:1.2.0-alpha04` | `org.thisisthepy.compose.androidx.navigation3:navigation3-ui:1.13.0-ext.1` |
 
 ## The design systems
 
@@ -131,7 +131,7 @@ each module's directory named as its artifact.
   others would take a name a later Compose library of the same name could want.
 - **`designsystem-` in every artifact.** A jar's file name is `<artifact>-<target>-<version>`,
   and the version line is shared, so a bare `material3` would write
-  `material3-jvm-1.13.0-rc01-ext.N.jar` next to the fork's own Material 3 jar in a desktop
+  `material3-jvm-1.13.0-ext.N.jar` next to the fork's own Material 3 jar in a desktop
   application's library directory; and Amper names a module's klibs after it, so the shared
   source sets' metadata would be `material3_commonMain`, the unique_name of the fork's own
   Material 3 klib, and a consumer's shared source set keeps only one of two klibs that share a
@@ -152,14 +152,14 @@ the publish workflow when one of them is missing from the bundle.
 
 | Module | What it is | This fork |
 |---|---|---|
-| `designsystem/` | core: the contract every system speaks (colour roles, styles, `DesignSystem`) | `org.thisisthepy.compose.designsystem:designsystem:1.13.0-rc01-ext.2` |
-| `designsystem-liquid-glass/` | the Liquid Glass material | `org.thisisthepy.compose.designsystem:designsystem-liquid-glass:1.13.0-rc01-ext.2` |
-| `designsystem-material3/` | Material 3, delegating to the fork's `material3` | `org.thisisthepy.compose.designsystem:designsystem-material3:1.13.0-rc01-ext.2` |
-| `designsystem-cupertino/` | Cupertino (iOS) | `org.thisisthepy.compose.designsystem:designsystem-cupertino:1.13.0-rc01-ext.2` |
-| `designsystem-fluent/` | Fluent 2 | `org.thisisthepy.compose.designsystem:designsystem-fluent:1.13.0-rc01-ext.2` |
-| `designsystem-gnome/` | GNOME 50 (Adwaita) | `org.thisisthepy.compose.designsystem:designsystem-gnome:1.13.0-rc01-ext.2` |
-| `designsystem-breeze/` | KDE Breeze | `org.thisisthepy.compose.designsystem:designsystem-breeze:1.13.0-rc01-ext.2` |
-| `designsystem-deepin/` | Deepin (DDE) | `org.thisisthepy.compose.designsystem:designsystem-deepin:1.13.0-rc01-ext.2` |
+| `designsystem/` | core: the contract every system speaks (colour roles, styles, `DesignSystem`) | `org.thisisthepy.compose.designsystem:designsystem:1.13.0-ext.1` |
+| `designsystem-liquid-glass/` | the Liquid Glass material | `org.thisisthepy.compose.designsystem:designsystem-liquid-glass:1.13.0-ext.1` |
+| `designsystem-material3/` | Material 3, delegating to the fork's `material3` | `org.thisisthepy.compose.designsystem:designsystem-material3:1.13.0-ext.1` |
+| `designsystem-cupertino/` | Cupertino (iOS) | `org.thisisthepy.compose.designsystem:designsystem-cupertino:1.13.0-ext.1` |
+| `designsystem-fluent/` | Fluent 2 | `org.thisisthepy.compose.designsystem:designsystem-fluent:1.13.0-ext.1` |
+| `designsystem-gnome/` | GNOME 50 (Adwaita) | `org.thisisthepy.compose.designsystem:designsystem-gnome:1.13.0-ext.1` |
+| `designsystem-breeze/` | KDE Breeze | `org.thisisthepy.compose.designsystem:designsystem-breeze:1.13.0-ext.1` |
+| `designsystem-deepin/` | Deepin (DDE) | `org.thisisthepy.compose.designsystem:designsystem-deepin:1.13.0-ext.1` |
 
 ## What is not renamed, and why
 
@@ -168,7 +168,7 @@ the publish workflow when one of them is missing from the bundle.
   `org.jetbrains.skiko`. It is not published by this fork, and every Compose module asks for
   skiko by that coordinate.
 - **skiko-awt** is the exception among the skiko artifacts: the patched jar (the AWT switch) is
-  this fork's, `org.thisisthepy.compose.skiko:skiko-awt:1.13.0-rc01-ext.2`, from
+  this fork's, `org.thisisthepy.compose.skiko:skiko-awt:1.13.0-ext.1`, from
   `extended/skiko/build-skiko-awt.sh`. Each variant of its Gradle module metadata declares one
   capability, its own coordinate, because Amper accepts no other. To keep JetBrains' skiko-awt
   off a class path, `extended/skiko/repoint-desktop-skiko.py` changes this fork's `*-desktop`

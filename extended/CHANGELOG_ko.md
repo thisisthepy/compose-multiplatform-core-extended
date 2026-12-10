@@ -3,6 +3,17 @@
 `compose/` 아래의 upstream 변경 기록은 upstream 의 것입니다. 이 문서는 이 포크가 더한 모듈의 변경을 적습니다.
 영어판은 [CHANGELOG.md](CHANGELOG.md) 입니다.
 
+## 미출시 (1.13.0-ext.1)
+
+### 기반과 좌표
+
+- **바뀐 것.** 포크가 JetBrains 의 안정판 `v1.13.0`(upstream `81dc27113bb`; Jetpack Compose 1.13.0 과
+  Material 3 1.5.0 리다이렉트, Kotlin 2.4.20 과 skiko 0.156.1 은 rc01 과 같음) 위에 있고, 모든 것이
+  `1.13.0-ext.1` 로 배포됩니다 (#350). rc 줄은 `1.13.0-rc01-ext.2` 에서 끝납니다. rc 에서 안정판으로 가는
+  호환 계층은 없고 rc 버전은 다시 배포하지 않습니다. 소비자는 한 버전을 옮깁니다.
+- **없앤 것.** upstream 안정판은 Material 3 의 실험적 `ComponentStyles` 와 `ComponentProperties` 를
+  없앱니다 (androidx material3 1.5.0). rc01 에서 이를 쓰던 코드는 더 이상 컴파일되지 않습니다.
+
 ## 1.13.0-rc01-ext.2 (2026-12-05)
 
 ### Compose 모듈 (`org.thisisthepy.compose`)
