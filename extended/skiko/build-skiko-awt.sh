@@ -30,7 +30,7 @@ REVISION="16bca5bed16bb926b6ae62c0a3fd937a7a159690"
 # fork's one version line, gradle.properties).
 UPSTREAM_VERSION="0.156.1"
 PUBLISHED_GROUP="org.thisisthepy.compose.skiko"
-PUBLISHED_AS="1.13.0-rc01-ext.2"
+PUBLISHED_AS="1.13.0-ext.1"
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # skiko's own Gradle build asks Maven Central itself; in CI, COMPOSE_MAVEN_MIRROR puts the

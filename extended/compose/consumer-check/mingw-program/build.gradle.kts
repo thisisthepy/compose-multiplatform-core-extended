@@ -7,9 +7,9 @@
 //
 // Usage (Windows, with MSVC installed):
 //   gradle -p extended/compose/consumer-check/mingw-program linkReleaseExecutableMingwX64 \
-//       [-PforkVersion=1.13.0-rc01-ext.2]
+//       [-PforkVersion=1.13.0-ext.1]
 //   build/bin/mingwX64/releaseExecutable/mingw-program.exe
-val forkVersion = providers.gradleProperty("forkVersion").orNull ?: "1.13.0-rc01-ext.2"
+val forkVersion = providers.gradleProperty("forkVersion").orNull ?: "1.13.0-ext.1"
 
 plugins {
     kotlin("multiplatform") version "2.4.20"

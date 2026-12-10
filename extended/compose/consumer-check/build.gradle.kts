@@ -3,7 +3,7 @@
 // classes comes with them: next to the fork's (org.thisisthepy.compose) it would be the same
 // classes twice, which no resolver merges because the groups differ.
 //
-// Usage: gradle -p extended/compose/consumer-check checkResolution [-PforkVersion=1.13.0-rc01-ext.2]
+// Usage: gradle -p extended/compose/consumer-check checkResolution [-PforkVersion=1.13.0-ext.1]
 //        [-Ptargets=jvm,macosArm64,linuxX64,linuxArm64,mingwX64] [-Pwindow=true]
 //        gradle -p extended/compose/consumer-check -Plink=true -Ptargets=macosArm64,linuxX64 \
 //            linkReleaseExecutableMacosArm64 linkReleaseExecutableLinuxX64
@@ -28,7 +28,7 @@ plugins {
     kotlin("multiplatform") version "2.4.20"
 }
 
-val forkVersion = providers.gradleProperty("forkVersion").orNull ?: "1.13.0-rc01-ext.2"
+val forkVersion = providers.gradleProperty("forkVersion").orNull ?: "1.13.0-ext.1"
 val wantedTargets = (providers.gradleProperty("targets").orNull ?: "jvm,macosArm64,linuxX64,linuxArm64,mingwX64")
     .split(",").map { it.trim() }.filter { it.isNotEmpty() }
 val withWindow = providers.gradleProperty("window").orNull?.toBoolean() ?: true

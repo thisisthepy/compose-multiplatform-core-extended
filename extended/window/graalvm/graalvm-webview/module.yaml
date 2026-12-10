@@ -24,7 +24,7 @@ settings:
     enabled: true
     group: org.thisisthepy.compose.window
     artifactId: graalvm-webview
-    version: 1.13.0-rc01-ext.2
+    version: 1.13.0-ext.1
 
 repositories:
   - id: mavenLocal
