@@ -47,3 +47,63 @@ jobs:
             echo "gradlew failed on attempt $attempt; retrying in $((attempt * 15))s..." >&2
             sleep $((attempt * 15))
           done
+
+  web-a11y:
+    # The web accessibility overlay (compose/ui/ui webMain): a combobox, its list box and its
+    # options, with aria-activedescendant (#419). No other suite runs ui's browser tests.
+    name: ui web accessibility (wasmJs browser)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'corretto'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      # Karma launches a full (not headless) Chrome, as compose-tests.yml's web job does: Chrome
+      # with its system libraries, and an X server for it to open its window on.
+      - name: Setup Google Chrome
+        id: setup-chrome
+        uses: browser-actions/setup-chrome@v2
+        with:
+          chrome-version: stable
+          install-dependencies: true
+      - name: Start X Server
+        run: |
+          sudo apt-get update && sudo apt-get install -y xvfb x11-utils
+          sudo Xvfb :1 -screen 0 1920x1080x24 -extension RANDR +extension GLX &
+          export DISPLAY=:1
+          until xdpyinfo >/dev/null 2>&1; do sleep 0.1; done
+          echo "DISPLAY=:1" >> "$GITHUB_ENV"
+          echo "CHROME_BIN=${{ steps.setup-chrome.outputs.chrome-path }}" >> "$GITHUB_ENV"
+      - name: Run the combobox ARIA test in a browser
+        run: |
+          for attempt in 1 2 3; do
+            if ./gradlew :compose:ui:ui:wasmJsBrowserTest --tests '*WebComboboxAriaTest*' \
+                -Pcompose.platforms=web --no-daemon --stacktrace; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              exit 1
+            fi
+            echo "gradlew failed on attempt $attempt; retrying in $((attempt * 15))s..." >&2
+            sleep $((attempt * 15))
+          done
+      - name: The combobox ARIA test ran
+        run: |
+          # Wherever this build puts its results (androidx builds may write under out/).
+          found="$(find . -path '*test-results/wasmJsBrowserTest/*' -name '*WebComboboxAriaTest*.xml' | head -1)"
+          [ -n "$found" ] || { echo "WebComboboxAriaTest did not run" >&2; exit 1; }
+          echo "$found"; grep -o 'tests="[0-9]*" skipped="[0-9]*" failures="[0-9]*" errors="[0-9]*"' "$found"
+      - name: Keep the test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-web-a11y-test-reports
+          path: |
+            **/compose/ui/ui/build/reports/tests/
+            **/compose/ui/ui/build/test-results/wasmJsBrowserTest/
+          retention-days: 7

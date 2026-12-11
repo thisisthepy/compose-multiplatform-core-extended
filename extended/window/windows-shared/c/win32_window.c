@@ -1166,6 +1166,8 @@ struct DxcRootProvider {
     int32_t child_count;
     // The scene id of the element that had focus at the last push, or -1.
     int32_t focused_id;
+    // The scene id of the option the focused combobox pointed at at the last push, or -1 (#419).
+    int32_t active_option_id;
 };
 
 // Forward declarations of vtable functions.
@@ -2327,6 +2329,7 @@ static void dxc_rebuild_children(DxcRootProvider *root,
     if (count <= 0) {
         dxc_release_children(root);
         root->focused_id = -1;
+        root->active_option_id = -1;
         return;
     }
     DxcProvider **children = (DxcProvider **)calloc((size_t)count, sizeof(DxcProvider *));
@@ -2392,11 +2395,23 @@ static void dxc_rebuild_children(DxcRootProvider *root,
 
     int32_t focused = dxc_uia_focused(elements, count);
     int32_t focused_id = focused >= 0 ? elements[focused].id : -1;
+    int32_t focus_stayed = focused_id == root->focused_id;
     if (focused_id != root->focused_id) {
         root->focused_id = focused_id;
         if (listening && focused >= 0) {
             UiaRaiseAutomationEvent((IRawElementProviderSimple *)&children[focused]->simple_vtbl,
                                     UIA_AutomationFocusChangedEventId);
+        }
+    }
+    // #419: a focused combobox that now points at another option, while focus stays in it,
+    // says so on the option, which Narrator reads as the item it moved to.
+    int32_t option = dxc_uia_active_option(elements, count, focused);
+    int32_t option_id = option >= 0 ? elements[option].id : -1;
+    if (option_id != root->active_option_id) {
+        root->active_option_id = option_id;
+        if (listening && focus_stayed && option >= 0) {
+            UiaRaiseAutomationEvent((IRawElementProviderSimple *)&children[option]->simple_vtbl,
+                                    UIA_SelectionItem_ElementSelectedEventId);
         }
     }
 }
@@ -2425,6 +2440,7 @@ static DxcRootProvider *dxc_ensure_root_provider(HWND window) {
     root->ref_count = 1;
     root->window = window;
     root->focused_id = -1;
+    root->active_option_id = -1;
     dxc_root_provider = root;
     return root;
 }

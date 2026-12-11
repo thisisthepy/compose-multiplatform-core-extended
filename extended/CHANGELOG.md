@@ -3,6 +3,20 @@
 The upstream changelogs under `compose/` stay upstream's. This one is for the modules this fork
 adds: the window modules, the design systems, the skiko scripts and the packaging templates.
 
+## Unreleased
+
+### Window modules (`org.thisisthepy.compose.window`)
+
+- **Feature.** A combobox, its list box and its options reach every screen reader with the
+  active option: UIA `ComboBox` / `List` / `ListItem` with a `SelectionItem_ElementSelected` event
+  on the active option, AT-SPI `ROLE_COMBO_BOX` / `ROLE_LIST_BOX` / `ROLE_LIST_ITEM` with
+  `active-descendant-changed`, web `role="combobox"` / `listbox` / `option` with
+  `aria-expanded` and `aria-activedescendant`, and macOS `AXSelectedChildren` and
+  `AXLinkedUIElements` in both macOS windows. One rule in common (`activeOptionIndex`) decides the option from the
+  combobox's value; see `window/docs/combobox-accessibility.md` (#419, DarkPyonix/compose-rust#942).
+  On Windows a UI Automation client reads a real window's combobox, list box and options and
+  the `SelectionItem_ElementSelected` event in CI (`win32_uia_combobox_gate`).
+
 ## 1.13.0-rc01-ext.2 (2026-12-05)
 
 ### Compose modules (`org.thisisthepy.compose`)

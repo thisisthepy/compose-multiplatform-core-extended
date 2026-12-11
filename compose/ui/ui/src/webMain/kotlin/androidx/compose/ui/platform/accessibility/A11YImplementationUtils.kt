@@ -21,6 +21,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsConfiguration
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.util.fastFilter
@@ -85,6 +86,44 @@ internal object AriaRoleId {
     const val Link = 12
     const val ProgressBar = 13
     const val Slider = 14
+    // The roles compose-rust names in a state description ("combobox", "listbox", "option"):
+    const val ComboBox = 15
+    const val ListBox = 16
+    const val Option = 17
+}
+
+/**
+ * What a state description of the form compose-rust writes says about a combobox, list box or
+ * option: `"combobox[, expanded|collapsed][, has popup][, <option name>]"`, `"listbox"` or
+ * `"option"`. The same reading as the window modules' `declaredDescriptionOf`
+ * (extended/window/docs/combobox-accessibility.md).
+ */
+internal class DeclaredWidget(
+    /** [AriaRoleId.ComboBox], [AriaRoleId.ListBox] or [AriaRoleId.Option]. */
+    val roleId: Int,
+    val expanded: Boolean?,
+    /** The name of the option a combobox points at, or null. */
+    val activeOption: String?,
+)
+
+internal fun declaredWidgetOf(stateDescription: String?): DeclaredWidget? {
+    if (stateDescription == null) return null
+    val parts = stateDescription.split(", ")
+    val roleId = when (parts[0]) {
+        "combobox" -> AriaRoleId.ComboBox
+        "listbox" -> AriaRoleId.ListBox
+        "option" -> AriaRoleId.Option
+        else -> return null
+    }
+    var at = 1
+    var expanded: Boolean? = null
+    if (at < parts.size && (parts[at] == "expanded" || parts[at] == "collapsed")) {
+        expanded = parts[at] == "expanded"
+        at++
+    }
+    if (at < parts.size && parts[at] == "has popup") at++
+    val rest = parts.drop(at).joinToString(", ").takeIf { it.isNotEmpty() }
+    return DeclaredWidget(roleId, expanded, if (roleId == AriaRoleId.ComboBox) rest else null)
 }
 
 internal fun SemanticsConfiguration.getRoleId(): Int {
@@ -143,6 +182,10 @@ internal fun SemanticsConfiguration.getRoleId(): Int {
         } else {
             AriaRoleId.ProgressBar
         }
+    }
+
+    declaredWidgetOf(this.getOrNull(SemanticsProperties.StateDescription))?.let {
+        roleId = it.roleId
     }
 
     // Checked last: a layer's structural role outranks whatever its content looks like.
@@ -205,6 +248,15 @@ internal fun setA11YAriaRole(element: HTMLElement, ariaRoleId: Int) {
                 break;
             case 14: // https://developer.mozilla.org/en-US/docs/Web/Accessibility/ARIA/Reference/Roles/slider_role
                 roleValue = "slider";
+                break;
+            case 15: // https://developer.mozilla.org/en-US/docs/Web/Accessibility/ARIA/Reference/Roles/combobox_role
+                roleValue = "combobox";
+                break;
+            case 16: // https://developer.mozilla.org/en-US/docs/Web/Accessibility/ARIA/Reference/Roles/listbox_role
+                roleValue = "listbox";
+                break;
+            case 17: // https://developer.mozilla.org/en-US/docs/Web/Accessibility/ARIA/Reference/Roles/option_role
+                roleValue = "option";
                 break;
             default:
                 break;

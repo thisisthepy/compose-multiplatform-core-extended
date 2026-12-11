@@ -183,6 +183,35 @@ static void check_accessibility(NSWindow *window, void *view_pointer) {
     printf("AX API from this process: trusted=%d, AXWindows error=%d, windows=%d\n", trusted, error, count);
 }
 
+// #419: a combobox links to the list box holding its active option, and the list box reports
+// that option as its selected child.
+static void check_combobox(void *view_pointer) {
+    NSView *view = (__bridge NSView *)view_pointer;
+    struct dxc_ax_element elements[4];
+    elements[0] = record(11, -1, "AXComboBox", "Fruit", 0, DXC_AX_HAS_VALUE, 0);
+    strncpy(elements[0].value, "Banana", sizeof elements[0].value - 1);
+    elements[1] = record(12, -1, "AXList", "", 0, 0, 40);
+    elements[2] = record(13, 1, "AXGroup", "Apple", 0, 0, 40);
+    elements[3] = record(14, 1, "AXGroup", "Banana", 0, DXC_AX_SELECTED_CHILD, 70);
+    for (int i = 0; i < 4; i++) elements[i].linked = -1;
+    elements[0].linked = 1;
+    dxc_native_set_accessibility(elements, 4, view_pointer);
+    NSArray *roots = view.accessibilityChildren;
+    CHECK(roots.count == 2, "the combobox and the list box are in the view, got %lu", (unsigned long)roots.count);
+    if (roots.count != 2) return;
+    NSAccessibilityElement *combobox = roots[0];
+    NSAccessibilityElement *list = roots[1];
+    NSArray *linked = combobox.accessibilityLinkedUIElements;
+    CHECK(linked.count == 1 && linked[0] == list, "the combobox links to the list box");
+    NSArray *selected = list.accessibilitySelectedChildren;
+    CHECK(selected.count == 1, "one selected child, got %lu", (unsigned long)selected.count);
+    if (selected.count == 1) {
+        CHECK([((NSAccessibilityElement *)selected[0]).accessibilityLabel isEqualToString:@"Banana"],
+              "the active option is the list box's selected child");
+    }
+    CHECK(list.accessibilityLinkedUIElements.count == 0, "the list box links to nothing");
+}
+
 // The window's appearance against the application's: the theme's scheme wins, zero follows.
 static void check_appearance(NSWindow *window) {
     NSAppearance *before = NSApp.appearance;
@@ -735,6 +764,7 @@ int main(void) {
             CHECK(strstr(snapshot, "AXMinimizeButton") != NULL, "a minimise button is in the snapshot");
         }
         check_accessibility(windows[0], opened[0].view);
+        check_combobox(opened[1].view);  // another window: the first keeps its form for the checks below
         check_slot_root(windows[0], opened[0].view);
         check_appearance(windows[0]);
         check_backing_change(windows[0], opened[0].view);

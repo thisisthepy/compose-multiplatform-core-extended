@@ -981,4 +981,39 @@ class AtspiTest {
         assertTrue(enabled.bridge.readerListening, "org.a11y.Status says assistive technology is on")
         assertFalse(Harness(sessionAnswers = false).bridge.readerListening)
     }
+
+    // ---- a combobox and its active option (#419) -------------------------------------
+
+    @Test
+    fun issue419_linux_a_combobox_list_box_and_option_have_their_roles_and_the_active_option() {
+        val tree = atspiTreeOf("Order", org.thisisthepy.compose.window.comboboxElements(), 1f, 400, 300)
+        val combobox = tree.nodes.getValue(1)
+        assertEquals(AtspiRole.COMBO_BOX, combobox.role)
+        assertTrue(combobox.states and AtspiState.bit(AtspiState.EXPANDABLE) != 0L)
+        assertTrue(combobox.states and AtspiState.bit(AtspiState.EXPANDED) != 0L)
+        assertEquals(AtspiRole.LIST_BOX, tree.nodes.getValue(2).role)
+        assertEquals(AtspiRole.LIST_ITEM, tree.nodes.getValue(4).role)
+        assertTrue(tree.nodes.getValue(4).states and AtspiState.bit(AtspiState.SELECTABLE) != 0L)
+        assertEquals(4, combobox.activeDescendant, "the combobox names Banana as its active descendant")
+        assertNull(tree.nodes.getValue(2).activeDescendant)
+    }
+
+    @Test
+    fun issue419_linux_moving_the_active_option_sends_active_descendant_changed() {
+        val harness = Harness().also { assertTrue(it.bridge.start()) }
+        harness.bridge.update(atspiTreeOf("Order", org.thisisthepy.compose.window.comboboxElements(), 1f, 400, 300))
+        harness.bridge.update(
+            atspiTreeOf("Order", org.thisisthepy.compose.window.comboboxElements(active = "Cherry"), 1f, 400, 300),
+        )
+        val change = harness.a11y.signals().single { it.member == "ActiveDescendantChanged" }
+        assertEquals(node(1), change.path)
+        assertEquals(AtspiServer.EVENT_OBJECT, change.interfaceName)
+        harness.bridge.update(
+            atspiTreeOf(
+                "Order", org.thisisthepy.compose.window.comboboxElements(active = "Cherry", expanded = false), 1f, 400, 300,
+            ),
+        )
+        val closed = harness.a11y.signals().single { it.kind == "expanded" }
+        assertEquals(node(1) to 0, closed.path to closed.detail)
+    }
 }

@@ -116,6 +116,15 @@ jobs:
           cl /nologo /std:c11 /Ic /Icinterop\include /Foout\ c\test\win32_shared_test.c out\win32_uia_client.obj /Feout\win32_shared_test.exe /link out\dxc_win32_window.lib d3d12.lib dxgi.lib dxguid.lib dcomp.lib user32.lib gdi32.lib uiautomationcore.lib oleaut32.lib imm32.lib runtimeobject.lib ole32.lib shell32.lib advapi32.lib uuid.lib || exit /b 1
           out\win32_shared_test.exe
 
+      # #419: the combobox, its list box and its options, read from a real window by a UI
+      # Automation client the way Narrator reads them, with the ElementSelected event on the
+      # option the combobox moves to (combobox-accessibility.md, "The Windows gate").
+      - name: Combobox UI Automation gate (#419)
+        run: |
+          cl /nologo /c /O2 /std:c++17 /W3 /EHsc /Ic /Foout\win32_uia_combobox_client.obj c\test\win32_uia_combobox_client.cpp || exit /b 1
+          cl /nologo /std:c11 /Ic /Icinterop\include /Foout\ c\test\win32_uia_combobox_gate.c out\win32_uia_combobox_client.obj /Feout\win32_uia_combobox_gate.exe /link out\dxc_win32_window.lib d3d12.lib dxgi.lib dxguid.lib dcomp.lib user32.lib gdi32.lib uiautomationcore.lib oleaut32.lib imm32.lib runtimeobject.lib ole32.lib shell32.lib advapi32.lib uuid.lib || exit /b 1
+          out\win32_uia_combobox_gate.exe
+
       # FR-33.2 (compose-rust) criterion 9: the entry menu is a Win32 popup menu. A window puts
       # one up with dxc_native_popup_menu, a timer saves the screen around it and ends it. The
       # picture is uploaded for a person to look at; the step checks only that the menu came up

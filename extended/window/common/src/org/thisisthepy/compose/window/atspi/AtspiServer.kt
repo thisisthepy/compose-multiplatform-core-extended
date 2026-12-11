@@ -75,6 +75,10 @@ class AtspiServer(
     fun descriptionChanged(serial: Int, id: Int, description: String): ByteArray =
         event(serial, id, EVENT_OBJECT, "PropertyChange", "accessible-description", 0, "s") { string(description) }
 
+    /** The combobox [id] now points at [option]: `object:active-descendant-changed`. */
+    fun activeDescendantChanged(serial: Int, id: Int, option: Int): ByteArray =
+        event(serial, id, EVENT_OBJECT, "ActiveDescendantChanged", "", 0, "(so)") { reference(busName, pathOf(option)) }
+
     fun windowEvent(serial: Int, member: String): ByteArray =
         event(serial, FRAME, EVENT_WINDOW, member, "", 0, "i") { u32(0) }
 
