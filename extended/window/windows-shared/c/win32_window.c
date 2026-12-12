@@ -777,16 +777,6 @@ static const char *dxc_size_kind_name(WPARAM kind) {
     }
 }
 
-/** Logs a failed DXGI call, with the device removed reason when that is what it was. */
-static void dxc_log_dxgi_failure(const char *call, HRESULT result) {
-    fprintf(stderr, "compose-rust: resize-mode: %s failed with 0x%08lx\n", call, (unsigned long)result);
-    if ((result == DXGI_ERROR_DEVICE_REMOVED || result == DXGI_ERROR_DEVICE_RESET) &&
-        dxc_device != NULL) {
-        fprintf(stderr, "compose-rust: resize-mode: device ok -> removed because 0x%08lx\n",
-                (unsigned long)ID3D12Device_GetDeviceRemovedReason(dxc_device));
-    }
-}
-
 // A resize step that takes longer than this is logged. It is not cut short: returning
 // before the frame is presented and flushed lets DWM show the resized redirection surface,
 // which is black, so a slow step is slow rather than wrong.
@@ -6910,34 +6900,23 @@ int32_t dxc_native_frame_begin(void *swapchain_pointer, void **texture_out) {
     int32_t wanted_width = 0;
     int32_t wanted_height = 0;
     if (dxc_resize_take(&dxc_sizing, &wanted_width, &wanted_height)) {
-        // Refitted to exactly the size drawn, every step, so the buffer and the client
-        // area always agree and STRETCH is always 1:1.
-        //
-        // Nothing may still be reading the buffers when they are let go, and a swapchain
-        // refuses to be refitted while anything holds one.
+        // Nothing is refitted: the frame is written into the composition surface at its own
+        // size (dxc_native_frame_end), which the surface takes with that frame's commit. A
+        // new size costs only a texture large enough to draw it into.
         LARGE_INTEGER refit_started;
         QueryPerformanceCounter(&refit_started);
-        // Nothing to refit: the frame is written into the composition surface at its own
-        // size (dxc_native_frame_end), which the surface takes with that frame's commit.
         dxc_step_gpu_idle_ms = 0.0;
-        HRESULT resized = S_OK;
-        // A refusal leaves the swapchain the size it was, so the old buffers are taken
-        // back; not taking them back is a window that stays black from here on. This frame
-        // is skipped rather than drawn at the old size, which DXGI_SCALING_STRETCH would show
-        // stretched over the new client area. The size is asked for again by the next
-        // frame, which is asked for now (WM_PAINT draws one), a few times in a row at most
-        // (dxc_resize_refused).
-        if (FAILED(resized)) {
-            dxc_log_dxgi_failure("ResizeBuffers", resized);
-            dxc_acquire_buffers(dxc_sizing.fitted_width, dxc_sizing.fitted_height);
-            if (dxc_resize_refused(&dxc_sizing, wanted_width, wanted_height)) {
-                InvalidateRect(dxc_window, NULL, FALSE);
-            }
-            return 2;
-        }
+        // No texture of that size leaves the window drawn at the size it was. This frame is
+        // skipped rather than drawn at the old size, and the size is asked for again by the
+        // next frame, which is asked for now (WM_PAINT draws one), a few times in a row at
+        // most (dxc_resize_refused). Taken and not written down again, the size would be
+        // lost until the window was given another.
         if (dxc_acquire_buffers(wanted_width, wanted_height) != 0) {
             fprintf(stderr, "compose-rust: resize-mode: skipped frame %dx%d because the draw texture could not be made\n",
                     (int)wanted_width, (int)wanted_height);
+            if (dxc_resize_refused(&dxc_sizing, wanted_width, wanted_height)) {
+                InvalidateRect(dxc_window, NULL, FALSE);
+            }
             return 2;
         }
         dxc_resize_fitted(&dxc_sizing, wanted_width, wanted_height);

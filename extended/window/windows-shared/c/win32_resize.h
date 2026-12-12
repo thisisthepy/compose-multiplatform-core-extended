@@ -30,15 +30,15 @@ struct dxc_resize {
     // that began it, so the renderer's frame loop gets no turn from the first press to
     // the last release.
     int dragging;
-    // Refits refused in a row, since the last one that succeeded or the last size the
-    // window was given.
+    // Sizes refused in a row (no texture to draw them into), since the last one that was
+    // fitted or the last size the window was given.
     int32_t refusals;
 };
 
-// How many frames in a row ask again for a size the swapchain refused, before the window
-// waits for the next size it is given. Enough for a refusal that passes (a buffer still
-// held for a moment); few enough that one that does not pass is not a frame drawn and
-// refused for ever.
+// How many frames in a row ask again for a size that was refused, before the window waits
+// for the next size it is given. Enough for a refusal that passes (memory short for a
+// moment); few enough that one that does not pass is not a frame asked for and refused for
+// ever.
 #define DXC_RESIZE_RETRIES 3
 
 /** Writes down a size the window has just been given. */
@@ -73,11 +73,11 @@ static int dxc_resize_take(struct dxc_resize *resize, int32_t *width, int32_t *h
 }
 
 /**
- * Records the size the swapchain was made.
+ * Records the size frames are drawn at.
  *
- * Called where a refit succeeded and where the swapchain was first created, and nowhere
- * else. A refusal leaves this as it was, so the window carries on drawing at the size it
- * has rather than at the size it was denied.
+ * Called where the texture for a new size was made and where the swapchain was first
+ * created, and nowhere else. A refusal leaves this as it was, so the window carries on
+ * drawing at the size it has rather than at the size it was denied.
  */
 static void dxc_resize_fitted(struct dxc_resize *resize, int32_t width, int32_t height) {
     resize->fitted_width = width;
@@ -86,10 +86,10 @@ static void dxc_resize_fitted(struct dxc_resize *resize, int32_t width, int32_t 
 }
 
 /**
- * A refit to [width] by [height] was refused, which leaves the swapchain the size it was.
+ * The size [width] by [height] was refused: the texture a frame of that size is drawn into
+ * could not be made, which leaves the window drawn at the size it was.
  *
- * The swapchain's buffers are then the old size, and DXGI_SCALING_STRETCH shows them
- * stretched over the new client area for as long as nothing presents again. So the size is
+ * The size was taken, so nothing would ask for it again. So the size is
  * written down again for the next frame to ask for, and the answer says whether to ask for
  * that frame now: one for the first DXC_RESIZE_RETRIES refusals in a row, then zero, and the
  * window waits for the next size it is given. A size that arrived meanwhile is kept.
