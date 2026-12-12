@@ -41,9 +41,16 @@ class LinuxDesignSystemsDifferTest {
      */
     private val forcedByContrast = setOf(ColorRole.OnPrimary, ColorRole.OnSecondary, ColorRole.OnError)
 
+    /**
+     * Roles every system answers with the same colour on purpose: the debugger's stack frame
+     * highlights are Code-OSS's own in every language (#415), so agreeing on them says
+     * nothing about two palettes converging.
+     */
+    private val sameInEverySystem = setOf(ColorRole.StackFrameHighlight, ColorRole.FocusedStackFrameHighlight)
+
     @Test
     fun fr14_no_two_linux_systems_share_a_palette() {
-        val chosen = ColorRole.entries.filterNot { it in forcedByContrast }
+        val chosen = ColorRole.entries.filterNot { it in forcedByContrast || it in sameInEverySystem }
         for (scheme in listOf(light, dark)) {
             forEachPair(scheme) { a, b ->
                 // Counted over the roles a language actually chooses. Counting all of them

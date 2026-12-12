@@ -463,6 +463,45 @@ class LayeringIsVisibleTest {
     }
 
     /**
+     * The highlights behind a debugger's paused stack frame line and its focused frame
+     * (compose-rust #1082, ColorRole 47 and 48): every system takes Code-OSS's own
+     * `editor.stackFrameHighlightBackground` and `editor.focusedStackFrameHighlightBackground`,
+     * see-through so the text and the selection show. compose-rust's design_system_parity.rs
+     * compares the same ARGB values.
+     */
+    @Test
+    fun fr13_2_stack_frame_highlights_are_code_oss_own() {
+        // compose-rust counts ColorRole from 1: its 46, 47 and 48 are ordinals 45, 46 and 47.
+        assertEquals(45, ColorRole.HoverHighlight.ordinal)
+        assertEquals(ColorRole.HoverHighlight.ordinal + 1, ColorRole.StackFrameHighlight.ordinal)
+        assertEquals(ColorRole.HoverHighlight.ordinal + 2, ColorRole.FocusedStackFrameHighlight.ordinal)
+        assertEquals(ColorRole.FocusedStackFrameHighlight, ColorRole.entries.last())
+        val expected = mapOf(
+            ColorRole.StackFrameHighlight to (0x33FFFF66L to 0x33FFFF00L),
+            ColorRole.FocusedStackFrameHighlight to (0x73CEE7CEL to 0x4D7ABD7AL),
+        )
+        val ids = mutableSetOf<DesignSystemId>()
+        for (dark in listOf(false, true)) {
+            for ((_, system) in systems(dark)) {
+                ids += system.id
+                for ((role, values) in expected) {
+                    val (light, night) = values
+                    val color = system.color(role)
+                    assertEquals(Color(if (dark) night else light), color, "${system.id} $role dark=$dark")
+                    assertTrue(color.alpha < 0.5f, "${system.id} hides the text under $role")
+                }
+            }
+        }
+        assertEquals(
+            setOf(
+                DesignSystemId.Material3, DesignSystemId.Cupertino, DesignSystemId.Fluent,
+                DesignSystemId.Gnome, DesignSystemId.Breeze, DesignSystemId.Deepin,
+            ),
+            ids,
+        )
+    }
+
+    /**
      * The divider is not drawn alike everywhere, a medium width does not get the same answer
      * everywhere, and every system stacks a compact place.
      */

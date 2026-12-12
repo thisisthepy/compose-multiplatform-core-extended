@@ -15,6 +15,15 @@
   `DXC_EDIT_MENU_MASKED`(`EditMenuState(masked = true)`)를 받아 잘라내기와 복사하기를 회색으로
   둡니다. `window/docs/masked-text-field.md` 참고.
 
+### 디자인 시스템 (`org.thisisthepy.compose.designsystem`)
+
+- **추가.** `ColorRole.StackFrameHighlight` 와 `ColorRole.FocusedStackFrameHighlight` (compose-rust 의 47, 48,
+  ordinal 46, 47, `HoverHighlight` 다음): 디버거가 멈춘 스택 프레임 줄과 포커스된 프레임 줄 뒤에 칠하는 비치는
+  강조색입니다 (compose-rust #1082). 모든 시스템이 Code-OSS 의 `editor.stackFrameHighlightBackground`
+  (밝은 모드 `0x33FFFF66`, 어두운 모드 `0x33FFFF00`)와 `editor.focusedStackFrameHighlightBackground`
+  (밝은 모드 `0x73CEE7CE`, 어두운 모드 `0x4D7ABD7A`)를 ARGB 로 그대로 씁니다. Liquid Glass 는
+  Cupertino 의 값을 씁니다. (#415)
+
 ## 1.13.0-rc01-ext.2 (2026-12-05)
 
 ### Compose 모듈 (`org.thisisthepy.compose`)

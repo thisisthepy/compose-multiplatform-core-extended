@@ -127,6 +127,8 @@ class BreezeDesignSystem private constructor(
         ColorRole.DiffAddedEmphasis -> Color(0xFFB0CAE5)
         ColorRole.DiffRemovedEmphasis -> Color(0xFFEAB1B1)
         ColorRole.HoverHighlight -> Color(0x263DAEE9)
+        ColorRole.StackFrameHighlight -> Color(0x33FFFF66)
+        ColorRole.FocusedStackFrameHighlight -> Color(0x73CEE7CE)
     }
 
     private fun darkColor(role: ColorRole): Color = when (role) {
@@ -186,6 +188,8 @@ class BreezeDesignSystem private constructor(
         ColorRole.DiffAddedEmphasis -> Color(0xFF22595A)
         ColorRole.DiffRemovedEmphasis -> Color(0xFF76403F)
         ColorRole.HoverHighlight -> Color(0x403DAEE9)
+        ColorRole.StackFrameHighlight -> Color(0x33FFFF00)
+        ColorRole.FocusedStackFrameHighlight -> Color(0x4D7ABD7A)
     }
 
     /**

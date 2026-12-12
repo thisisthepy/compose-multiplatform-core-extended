@@ -58,6 +58,10 @@ enum class ColorRole {
     // it. Each system's accent at Code-OSS's 15 % (light) and 25 % (dark); Fluent takes
     // Code-OSS's own editor.hoverHighlightBackground.
     HoverHighlight,
+    // The highlights behind a debugger's paused stack frame line and the frame it focuses,
+    // see-through like HoverHighlight. Every system takes Code-OSS's own
+    // editor.stackFrameHighlightBackground and editor.focusedStackFrameHighlightBackground.
+    StackFrameHighlight, FocusedStackFrameHighlight,
 }
 
 enum class TypeRole {
