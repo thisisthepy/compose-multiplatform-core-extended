@@ -15,6 +15,12 @@ data class TitleBarMetrics(
     val closeMinX: Float?,
     val zoomMaxX: Float?,
     val cornerRadius: Float? = null,
+    /**
+     * How tall the plain title bar is on this release, in points: the bar of a titled window
+     * with no toolbar, as AppKit frames it (`frameRectForContentRect:styleMask:` with only the
+     * titled style, minus the content). Null where it was not measured.
+     */
+    val plainHeight: Float? = null,
 ) {
     /**
      * The caption these measure, or null while the window is changing size: the frame and

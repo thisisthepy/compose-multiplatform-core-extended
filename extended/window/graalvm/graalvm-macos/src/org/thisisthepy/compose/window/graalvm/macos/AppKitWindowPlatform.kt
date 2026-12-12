@@ -278,6 +278,7 @@ class AppKitWindowPlatform : WindowPlatform {
             closeMinX = bar.closeMinX?.toDouble(),
             zoomMaxX = bar.zoomMaxX?.toDouble(),
             cornerRadius = bar.cornerRadius?.toDouble(),
+            plainHeight = bar.plainHeight?.toDouble(),
         )
         if (measured != null) lastCaption = measured
         return lastCaption

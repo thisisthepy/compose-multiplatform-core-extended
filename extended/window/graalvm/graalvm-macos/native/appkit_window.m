@@ -1600,8 +1600,9 @@ void dxc_native_window_close(
 /**
  * What the title bar's size is worked out from, in points: the window's frame height, the
  * height of the part below the bar, where the close button starts and where the zoom button
- * ends (both -1 where the window has no buttons), whether the window has a toolbar (1 or 0)
- * and the major release of macOS it runs on. `out` holds six floats.
+ * ends (both -1 where the window has no buttons), whether the window has a toolbar (1 or 0),
+ * the major release of macOS it runs on and the plain title bar's height on that release: the
+ * bar AppKit frames for a titled window with no toolbar (FR-19.10). `out` holds seven floats.
  *
  * Raw measurements rather than an answer, because the answer is `macosWindowCaption` in
  * Kotlin, which the Kotlin/Native window also uses, so the two cannot disagree about where
@@ -1620,6 +1621,9 @@ void dxc_native_window_title_bar(void *view_pointer, float *out) {
         out[3] = -1;
         out[4] = 0;
         out[5] = (float)NSProcessInfo.processInfo.operatingSystemVersion.majorVersion;
+        NSRect plain = [NSWindow frameRectForContentRect:NSMakeRect(0, 0, 200, 100)
+                                               styleMask:NSWindowStyleMaskTitled];
+        out[6] = (float)(plain.size.height - 100);
         if (window == nil) {
             return;
         }

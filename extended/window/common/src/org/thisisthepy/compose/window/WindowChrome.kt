@@ -65,6 +65,14 @@ data class WindowCaption(
      * maximise button the scene draws then shows restore.
      */
     val maximized: Boolean = false,
+    /**
+     * How tall the plain title bar is on this release, in points: the bar of a titled window
+     * with no toolbar, as the system frames it (macOS). A caption under a unified toolbar is
+     * taller than that; content that only has to clear the bar itself, not the toolbar's room,
+     * starts below this. Measured from the system, never written down: Apple does not document
+     * it. Null where the platform has no such bar (Windows, Linux) and where there is no strip.
+     */
+    val plainHeight: Float? = null,
 ) {
     companion object {
         /** No strip to avoid. */

@@ -43,6 +43,19 @@ class MacosTitleBarTest {
     }
 
     @Test
+    fun fr19_10_the_caption_carries_the_plain_bar_height_it_was_given() {
+        val toolbar = macosCaption(MacosTitleBar.Normal, 700.0, 648.0, 20.0, 88.0, 26.75, plainHeight = 32.0)
+        assertEquals(52f, toolbar?.height)
+        assertEquals(32f, toolbar?.plainHeight, "the plain bar under a unified toolbar's taller strip")
+        assertEquals(null, macosCaption(MacosTitleBar.Normal, 700.0, 648.0, 20.0, 88.0, 26.75)?.plainHeight)
+        assertEquals(
+            WindowCaption.None,
+            macosCaption(MacosTitleBar.System, 700.0, 672.0, 7.0, 75.0, null, plainHeight = 32.0),
+            "a system title bar has no strip, so nothing to carry",
+        )
+    }
+
+    @Test
     fun fr19_4_the_system_draws_the_buttons_so_the_scene_does_not() {
         val caption = macosCaption(MacosTitleBar.Normal, 700.0, 648.0, 20.0, 88.0, cornerRadius = 10.25)
         assertEquals(false, caption?.buttonsDrawnByScene)

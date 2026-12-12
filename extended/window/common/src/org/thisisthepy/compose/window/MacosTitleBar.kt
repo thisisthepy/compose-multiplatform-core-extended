@@ -77,6 +77,9 @@ data class MacosTitleBar(
  * without, and the numbers move between releases, so a constant would be right for one style
  * on one release only.
  *
+ * [plainHeight] is the plain title bar's height on this release, from the system's framing of
+ * a titled window with no toolbar, carried as [WindowCaption.plainHeight].
+ *
  * The buttons are the system's on macOS, so [WindowCaption.buttonsDrawnByScene] is false and
  * they sit at the leading edge. A window that kept the system's title bar has nothing running
  * under it, so its caption is [WindowCaption.None].
@@ -92,6 +95,7 @@ fun macosCaption(
     closeMinX: Double?,
     zoomMaxX: Double?,
     cornerRadius: Double?,
+    plainHeight: Double? = null,
 ): WindowCaption? {
     if (!bar.fullSizeContentView) return WindowCaption.None
     val height = windowHeight - contentLayoutHeight
@@ -104,5 +108,6 @@ fun macosCaption(
         buttonsAtStart = true,
         cornerRadius = (cornerRadius?.takeIf { it > 0.0 } ?: 0.0).toFloat(),
         buttonsDrawnByScene = false,
+        plainHeight = plainHeight?.toFloat(),
     )
 }

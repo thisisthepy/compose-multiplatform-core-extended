@@ -560,7 +560,7 @@ fun configureNativeWindowChrome(
  * under a toolbar than under the standard bar and has changed between releases.
  */
 fun NativeWindow.measureTitleBar(): TitleBarMetrics {
-    val out = StackValue.get<CFloatPointer>(6 * 4)
+    val out = StackValue.get<CFloatPointer>(7 * 4)
     windowTitleBar(WordFactory.pointer(view), out)
     val close = out.read(2)
     val zoom = out.read(3)
@@ -575,6 +575,7 @@ fun NativeWindow.measureTitleBar(): TitleBarMetrics {
             toolbar = out.read(4) > 0f,
             macosMajor = out.read(5).toInt(),
         )?.toFloat(),
+        plainHeight = out.read(6).takeIf { it > 0f },
     )
 }
 

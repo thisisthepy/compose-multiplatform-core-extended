@@ -7,6 +7,14 @@ adds: the window modules, the design systems, the skiko scripts and the packagin
 
 ### Window modules (`org.thisisthepy.compose.window`)
 
+- **Feature.** The macOS windows report the plain title bar's height with their caption:
+  `WindowCaption.plainHeight` (common and Kotlin/Native) and `TitleBarMetrics.plainHeight`
+  (GraalVM), the bar of a titled window with no toolbar as AppKit frames it on the running
+  release (`NSWindow.frameRectForContentRect:styleMask:`), so content that clears only the bar
+  can start below it under a unified toolbar too (compose-rust#1223, FR-19.10). It is measured,
+  not a constant; it is null on Windows and Linux. `dxc_native_window_title_bar` now fills seven
+  floats, the seventh this height: a caller's buffer must hold seven.
+
 - **Fix.** A Kotlin/Native macOS window draws its first frame as it opens
   (`MacosWindow.setContent`), not on its display clock's first tick, so it is never blank
   until the clock first fires; embedders no longer call `ComposeWindowHost.drawFrame()` after

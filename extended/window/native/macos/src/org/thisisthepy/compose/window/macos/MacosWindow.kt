@@ -388,6 +388,7 @@ class MacosWindow(
             closeMinX = close?.frame?.useContents { origin.x },
             zoomMaxX = zoom?.frame?.useContents { origin.x + size.width },
             cornerRadius = systemCornerRadius(chrome),
+            plainHeight = macosPlainTitleBarHeight(),
         ) ?: return
         updateCaption(measured)
     }
