@@ -21,6 +21,9 @@ jobs:
     # arm64 runners are kept for what runs an arm64 binary (extended/compose/tests/macos_runners_test.py).
     runs-on: macos-15-intel
     name: Check Public API
+    # Passing runs take 70 to 101 minutes; one that hangs ends here rather than after six hours
+    # (extended/compose/tests/macos_runners_test.py).
+    timeout-minutes: 150
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v5
