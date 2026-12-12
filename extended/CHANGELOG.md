@@ -107,6 +107,15 @@ adds: the window modules, the design systems, the skiko scripts and the packagin
   (`EditMenuState(masked = true)`), which greys Cut and Copy. See
   `window/docs/masked-text-field.md`.
 
+### Building the fork
+
+- **Fix.** The fork's scripts download from Maven Central through the mirror the build names,
+  like its Gradle and Kotlin toolchain builds: `skiko/build-skiko-mingw.sh` takes skiko's root
+  files from `COMPOSE_MAVEN_MIRROR`, and `window/kotlin` and `window/kotlin.bat` take the
+  Kotlin/Native prebuilt from `KOTLIN_DEFAULT_MAVEN_CENTRAL_URL`, each falling back to
+  repo1.maven.org only when it is not set. repo1 answered compose-rust TRAIN 32's Windows
+  static kit with 429. The mirror holds every file these ask for.
+
 ## 1.13.0-rc01-ext.2 (2026-12-05)
 
 ### Compose modules (`org.thisisthepy.compose`)
