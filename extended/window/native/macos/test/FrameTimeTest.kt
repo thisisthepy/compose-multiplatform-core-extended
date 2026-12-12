@@ -10,7 +10,6 @@ import kotlin.math.abs
 import kotlin.math.roundToLong
 import kotlin.test.Test
 import kotlin.test.assertTrue
-import org.jetbrains.skia.Surface
 import platform.AppKit.NSApplication
 import platform.Foundation.NSDate
 import platform.Foundation.NSDefaultRunLoopMode
@@ -32,17 +31,19 @@ class FrameTimeTest {
         var now = START_NANOS
         window.frameTime = { now }
         var played = 0f
-        val surface = Surface.makeRasterN32Premul(64, 64)
         try {
             window.setContent {
                 LaunchedEffect(Unit) {
                     Animatable(0f).animateTo(10f, tween(10_000, easing = LinearEasing)) { played = value }
                 }
             }
+            // Frames are drawn the way they ship: the display tick's own entry, through the
+            // window's Metal surface (MetalWindowSurface), which needs the window on screen.
+            window.window.orderFront(null)
             var tick = 0L
             fun frameAt(at: Long) {
                 now = START_NANOS + at * 1_000_000_000L / 120
-                window.paintFrame(surface.canvas, 64, 64)
+                window.host!!.drawFrame()
                 // The scene's work runs on the main queue, which is served by the run loop.
                 repeat(3) {
                     NSRunLoop.currentRunLoop.runMode(NSDefaultRunLoopMode, beforeDate = NSDate.dateWithTimeIntervalSinceNow(0.0))
@@ -58,7 +59,6 @@ class FrameTimeTest {
             frameAt(tick)
             return (played - before).toDouble()
         } finally {
-            surface.close()
             // Taken off the screen rather than closed: a closed window releases itself, and the
             // reference held here would then be released a second time.
             window.window.orderOut(null)

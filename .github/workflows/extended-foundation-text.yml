@@ -46,12 +46,18 @@ jobs:
         run: |
           ./gradlew :compose:foundation:foundation:desktopTest \
             --tests 'androidx.compose.foundation.text.*' \
+            --tests 'androidx.compose.foundation.copyPasteAndroidTests.text.CoreTextFieldPasswordSemanticsTest' \
             -Pcompose.platforms=desktop --no-daemon --stacktrace
       - name: The layout cache test ran
         run: |
           # Wherever this build puts its results (androidx builds may write under out/).
           found="$(find . -path '*test-results/desktopTest/*' -name '*LayoutCacheWidthChangeTest*.xml' | head -1)"
           [ -n "$found" ] || { echo "LayoutCacheWidthChangeTest did not run" >&2; exit 1; }
+          echo "$found"; grep -o 'tests="[0-9]*" skipped="[0-9]*" failures="[0-9]*" errors="[0-9]*"' "$found"
+      - name: The password semantics test ran
+        run: |
+          found="$(find . -path '*test-results/desktopTest/*' -name '*CoreTextFieldPasswordSemanticsTest*.xml' | head -1)"
+          [ -n "$found" ] || { echo "CoreTextFieldPasswordSemanticsTest did not run" >&2; exit 1; }
           echo "$found"; grep -o 'tests="[0-9]*" skipped="[0-9]*" failures="[0-9]*" errors="[0-9]*"' "$found"
       - name: Keep the test reports
         if: always()

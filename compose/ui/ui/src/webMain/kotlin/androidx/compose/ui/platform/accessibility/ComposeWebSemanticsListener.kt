@@ -186,6 +186,11 @@ internal class ComposeWebSemanticsListener(
     // Responsible for scroll synchronization between Compose and Dom tree
     private val a11YScrollController = A11YScrollController(idToA11YNode, a11yNodeToSemanticsNode)
 
+    // #419: the comboboxes of this sync with the option name each points at, and the options
+    // with their names, so aria-activedescendant can name an option in any owner (a popup's).
+    private val comboboxActiveOptions = mutableListOf<Pair<HTMLElement, String?>>()
+    private val optionsByName = mutableListOf<Pair<HTMLElement, String>>()
+
     /**
      * Event delegation: Single shared click listener for all a11y nodes with SemanticsActions.OnClick.
      * It's expected to be triggered by A11Y tools and tests (element.click()), not by pointer input.
@@ -227,10 +232,14 @@ internal class ComposeWebSemanticsListener(
     private fun syncSemanticsWithWebA11Y() {
         targetParentToChildren.clear()
         targetChildToParent.clear()
+        comboboxActiveOptions.clear()
+        optionsByName.clear()
 
         semanticsOwners.forEach {
             syncSemanticsWithWebA11Y(it)
         }
+
+        pointComboboxesAtTheirOptions()
 
         // Move surviving nodes to their target parents before removing obsolete elements.
         // Otherwise, removing an obsolete parent would also temporarily detach surviving descendants.
@@ -257,6 +266,25 @@ internal class ComposeWebSemanticsListener(
 
         a11YScrollController.applyScrollOffsets()
         updateInertRoots()
+    }
+
+    /**
+     * Sets each combobox's aria-activedescendant to the id of the option it names: of the
+     * options with that name, a selected one, else the first. Removed where it names none.
+     */
+    private fun pointComboboxesAtTheirOptions() {
+        comboboxActiveOptions.fastForEach { (combobox, name) ->
+            val named = if (name == null) emptyList() else optionsByName.filter { it.second == name }.map { it.first }
+            val option = named.firstOrNull { it.getAttribute("aria-selected") == "true" } ?: named.firstOrNull()
+            val id = option?.id?.takeIf { it.isNotEmpty() }
+            if (id != null) {
+                if (combobox.getAttribute("aria-activedescendant") != id) {
+                    combobox.setAttribute("aria-activedescendant", id)
+                }
+            } else {
+                combobox.removeAttribute("aria-activedescendant")
+            }
+        }
     }
 
     // The last (top) root is never inert.
@@ -500,6 +528,24 @@ internal class ComposeWebSemanticsListener(
 
         val roleId = config.getRoleId()
         setA11YAriaRole(element = htmlNode, roleId)
+
+        // #419: a combobox says whether it is open and which option it points at; an option
+        // gets an id for aria-activedescendant to name (its test tag, where it has one).
+        val widget = declaredWidgetOf(config.getOrNull(SemanticsProperties.StateDescription))
+        if (widget?.roleId == AriaRoleId.ComboBox && widget.expanded != null) {
+            htmlNode.setAttribute("aria-expanded", widget.expanded.toString())
+        } else {
+            htmlNode.removeAttribute("aria-expanded")
+        }
+        when (widget?.roleId) {
+            AriaRoleId.ComboBox -> comboboxActiveOptions += htmlNode to widget.activeOption
+            AriaRoleId.Option -> {
+                if (!config.contains(SemanticsProperties.TestTag)) htmlNode.id = "compose-a11y-${semanticsNode.id}"
+                val name = ariaLabel ?: config.getOrNull(SemanticsProperties.Text)?.fastJoinToString(" ") { it.text }
+                if (name != null) optionsByName += htmlNode to name
+            }
+            else -> htmlNode.removeAttribute("aria-activedescendant")
+        }
 
         if (roleId == AriaRoleId.Slider &&
             !config.contains(SemanticsProperties.Disabled) &&

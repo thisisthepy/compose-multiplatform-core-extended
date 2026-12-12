@@ -97,6 +97,9 @@ class LogicTest {
         assertEquals(1 or 2 or 8 or 16, win32EditMenuFlags(EditMenuState(hasSelection = false)))
         assertEquals(1 or 2 or 4 or 16, win32EditMenuFlags(EditMenuState(editable = false)))
         assertEquals(1 or 2 or 8, win32EditMenuFlags(EditMenuState(hasSelection = false, hasText = false)))
+        // A masked field (#416): Cut and Copy greyed, said by bit 32, described or not.
+        assertEquals(1 or 2 or 4 or 8 or 16 or 32, win32EditMenuFlags(EditMenuState(masked = true)))
+        assertEquals(1 or 32, win32EditMenuFlags(EditMenuState(described = false, masked = true)))
     }
 
     @Test

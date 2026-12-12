@@ -9,18 +9,22 @@ import kotlin.native.ref.WeakReference
 import org.thisisthepy.compose.window.AccessibleAction
 import org.thisisthepy.compose.window.AccessibleElement
 import org.thisisthepy.compose.window.AccessibleState
+import org.thisisthepy.compose.window.ElementRole
 import org.thisisthepy.compose.window.MacosAx
 import org.thisisthepy.compose.window.MacosAxElement
 import org.thisisthepy.compose.window.MacosAxValue
 import org.thisisthepy.compose.window.macosAxElement
 import org.thisisthepy.compose.window.macosAxExpandAction
 import org.thisisthepy.compose.window.macosAxKey
+import org.thisisthepy.compose.window.macosAxLinked
+import org.thisisthepy.compose.window.macosAxSelectedChildren
 import org.thisisthepy.compose.window.macosAxParents
 import platform.AppKit.NSAccessibilityCustomAction
 import platform.AppKit.NSAccessibilityElement
 import platform.AppKit.NSAccessibilityFocusedUIElementChangedNotification
 import platform.AppKit.NSAccessibilityLayoutChangedNotification
 import platform.AppKit.NSAccessibilityPostNotification
+import platform.AppKit.NSAccessibilitySelectedChildrenChangedNotification
 import platform.AppKit.NSAccessibilityValueChangedNotification
 import platform.AppKit.NSView
 import platform.CoreGraphics.CGRect
@@ -78,6 +82,7 @@ class AppKitAccessibilityTree(
         var structureChanged = elements.size != all.size
         val focusMoved = ArrayList<AxElement>(1)
         val valueChanged = ArrayList<AxElement>(2)
+        val nodeAt = arrayOfNulls<AxElement>(elements.size)
         for ((index, element) in elements.withIndex()) {
             val key = macosAxKey(element, index)
             if (!seen.add(key)) continue
@@ -92,6 +97,27 @@ class AppKitAccessibilityTree(
             if (node.isFocused && !wasFocused) focusMoved += node
             if (existing != null && oldValue != node.ax.value) valueChanged += node
             nodes += node
+            nodeAt[index] = node
+        }
+        // #419: a list box's selected children are the option a combobox points at, and the
+        // combobox links to the list box.
+        val selectionChanged = ArrayList<AxElement>(1)
+        for ((index, element) in elements.withIndex()) {
+            val node = nodeAt[index] ?: continue
+            val selected = if (element.role == ElementRole.LIST) {
+                macosAxSelectedChildren(elements, index).asList().mapNotNull { nodeAt[it] }
+            } else {
+                emptyList()
+            }
+            if (selected != node.selectedKids && (selected.isNotEmpty() || node.selectedKids.isNotEmpty())) {
+                selectionChanged += node
+            }
+            node.selectedKids = selected
+            node.linked = if (element.role == ElementRole.COMBO_BOX) {
+                macosAxLinked(elements, index).asList().mapNotNull { nodeAt[it] }
+            } else {
+                emptyList()
+            }
         }
         byKey.keys.retainAll(seen)
         val rootList = ArrayList<AxElement>()
@@ -111,6 +137,7 @@ class AppKitAccessibilityTree(
         host.setAccessibilityChildren(rootList)
         if (structureChanged) post(host, NSAccessibilityLayoutChangedNotification)
         for (node in valueChanged) post(node, NSAccessibilityValueChangedNotification)
+        for (node in selectionChanged) post(node, NSAccessibilitySelectedChildrenChangedNotification)
         for (node in focusMoved) post(node, NSAccessibilityFocusedUIElementChangedNotification)
     }
 
@@ -185,6 +212,12 @@ class AxElement internal constructor(private val tree: AppKitAccessibilityTree) 
     internal var kids: List<AxElement> = emptyList()
     internal var parentRef: WeakReference<Any>? = null
 
+    /** For a list box, the options it reports selected: the active option of a combobox (#419). */
+    internal var selectedKids: List<AxElement> = emptyList()
+
+    /** For a combobox, the list box holding its active option (#419). */
+    internal var linked: List<AxElement> = emptyList()
+
     internal fun set(element: AccessibleElement, ax: MacosAxElement) {
         this.element = element
         this.ax = ax
@@ -220,6 +253,8 @@ class AxElement internal constructor(private val tree: AppKitAccessibilityTree) 
     override fun accessibilityParent(): Any? = parentRef?.get()
     override fun accessibilityChildren(): List<*>? = kids
     override fun accessibilityChildrenInNavigationOrder(): List<*>? = kids
+    override fun accessibilitySelectedChildren(): List<*>? = selectedKids.takeIf { ax.role == MacosAx.LIST }
+    override fun accessibilityLinkedUIElements(): List<*>? = linked.takeIf { it.isNotEmpty() }
 
     override fun accessibilityCustomActions(): List<*>? {
         val actions = ArrayList<NSAccessibilityCustomAction>(2)

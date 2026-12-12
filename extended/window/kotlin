@@ -283,6 +283,9 @@ download_and_extract "Kotlin Toolchain distribution v$kotlin_cli_version" "$kotl
 # GitHub Releases 302 redirects return a 9KB+ Content-Security-Policy header which exceeds
 # Ktor HTTP client's 8192-byte line buffer in Amper. Pre-download the JDK tarball and konan bundle with curl if missing.
 preseed_amper_jdk() {
+  # Maven Central as Amper itself asks it: the mirror the build names, repo1.maven.org (which
+  # answers CI with 429) only where none is named.
+  central="${KOTLIN_DEFAULT_MAVEN_CENTRAL_URL:-https://repo1.maven.org/maven2}"
   download_cache="$(dirname "$default_kotlin_cli_cache_dir")/download.cache"
   arch="$(uname -m)"
   case "$kernelName" in
@@ -292,13 +295,13 @@ preseed_amper_jdk() {
           jdk_pkg="f8362503fc-OpenJDK25U-jdk_aarch64_mac_hotspot_25.0.5_8.tar.gz"
           jdk_url="https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5%2B8/OpenJDK25U-jdk_aarch64_mac_hotspot_25.0.5_8.tar.gz"
           konan_pkg="26d759b7fb-kotlin-native-prebuilt-2.4.10-macos-aarch64.tar.gz"
-          konan_url="https://repo1.maven.org/maven2/org/jetbrains/kotlin/kotlin-native-prebuilt/2.4.10/kotlin-native-prebuilt-2.4.10-macos-aarch64.tar.gz"
+          konan_url="$central/org/jetbrains/kotlin/kotlin-native-prebuilt/2.4.10/kotlin-native-prebuilt-2.4.10-macos-aarch64.tar.gz"
           ;;
         *)
           jdk_pkg="0e15cf058e-OpenJDK25U-jdk_x64_mac_hotspot_25.0.5_8.tar.gz"
           jdk_url="https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5%2B8/OpenJDK25U-jdk_x64_mac_hotspot_25.0.5_8.tar.gz"
           konan_pkg="22668bcb71-kotlin-native-prebuilt-2.4.10-macos-x86_64.tar.gz"
-          konan_url="https://repo1.maven.org/maven2/org/jetbrains/kotlin/kotlin-native-prebuilt/2.4.10/kotlin-native-prebuilt-2.4.10-macos-x86_64.tar.gz"
+          konan_url="$central/org/jetbrains/kotlin/kotlin-native-prebuilt/2.4.10/kotlin-native-prebuilt-2.4.10-macos-x86_64.tar.gz"
           ;;
       esac
       ;;
@@ -308,13 +311,13 @@ preseed_amper_jdk() {
           jdk_pkg="e259c06f4c-OpenJDK25U-jdk_aarch64_linux_hotspot_25.0.5_8.tar.gz"
           jdk_url="https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5%2B8/OpenJDK25U-jdk_aarch64_linux_hotspot_25.0.5_8.tar.gz"
           konan_pkg="66f9a83c65-kotlin-native-prebuilt-2.4.10-linux-aarch64.tar.gz"
-          konan_url="https://repo1.maven.org/maven2/org/jetbrains/kotlin/kotlin-native-prebuilt/2.4.10/kotlin-native-prebuilt-2.4.10-linux-aarch64.tar.gz"
+          konan_url="$central/org/jetbrains/kotlin/kotlin-native-prebuilt/2.4.10/kotlin-native-prebuilt-2.4.10-linux-aarch64.tar.gz"
           ;;
         *)
           jdk_pkg="bd467c5b70-OpenJDK25U-jdk_x64_linux_hotspot_25.0.5_8.tar.gz"
           jdk_url="https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5%2B8/OpenJDK25U-jdk_x64_linux_hotspot_25.0.5_8.tar.gz"
           konan_pkg="691b1a7bf3-kotlin-native-prebuilt-2.4.10-linux-x86_64.tar.gz"
-          konan_url="https://repo1.maven.org/maven2/org/jetbrains/kotlin/kotlin-native-prebuilt/2.4.10/kotlin-native-prebuilt-2.4.10-linux-x86_64.tar.gz"
+          konan_url="$central/org/jetbrains/kotlin/kotlin-native-prebuilt/2.4.10/kotlin-native-prebuilt-2.4.10-linux-x86_64.tar.gz"
           ;;
       esac
       ;;
@@ -322,7 +325,7 @@ preseed_amper_jdk() {
       jdk_pkg="3f354780d9-OpenJDK25U-jdk_x64_windows_hotspot_25.0.5_8.zip"
       jdk_url="https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5%2B8/OpenJDK25U-jdk_x64_windows_hotspot_25.0.5_8.zip"
       konan_pkg="d191950bff-kotlin-native-prebuilt-2.4.10-windows-x86_64.zip"
-      konan_url="https://repo1.maven.org/maven2/org/jetbrains/kotlin/kotlin-native-prebuilt/2.4.10/kotlin-native-prebuilt-2.4.10-windows-x86_64.zip"
+      konan_url="$central/org/jetbrains/kotlin/kotlin-native-prebuilt/2.4.10/kotlin-native-prebuilt-2.4.10-windows-x86_64.zip"
       ;;
     *)
       return 0

@@ -204,6 +204,10 @@ class AtspiBridge(
                 val now = node.states and AtspiState.bit(state) != 0L
                 if (was != now) signals += server.stateChanged(++serial, id, state, now)
             }
+            val option = node.activeDescendant
+            if (option != null && option != before.activeDescendant) {
+                signals += server.activeDescendantChanged(++serial, id, option)
+            }
         }
     }
 
@@ -261,6 +265,7 @@ class AtspiBridge(
             AtspiState.SELECTED,
             AtspiState.ENABLED,
             AtspiState.INDETERMINATE,
+            AtspiState.EXPANDED,
         )
 
         val BUS = Destination("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus")

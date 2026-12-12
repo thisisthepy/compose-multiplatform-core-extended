@@ -399,6 +399,10 @@ class MacosWindowPlatform(
         window?.endComposition()
     }
 
+    override fun setMaskedTextInput(masked: Boolean) {
+        window?.setMaskedTextInput(masked)
+    }
+
     override fun showContextMenu(items: List<ContextMenuItem>) {
         val w = window?.window
         val view = w?.contentView
@@ -485,6 +489,8 @@ class MacosWindowPlatform(
         val host = internalHost
         internalHost = null
         host?.close()
+        // A masked field focused as the window goes would leave secure input on system-wide.
+        window?.setMaskedTextInput(false)
         window?.close()
         window = null
         listener = null

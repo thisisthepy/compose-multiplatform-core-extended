@@ -14,6 +14,7 @@
 
 #include "win32_buttons.h"
 #include "win32_resize.h"
+#include "win32_adapter.h"
 #include "win32_ime_text.h"
 #include "win32_wheel.h"
 #include "win32_pan.h"
@@ -62,6 +63,8 @@ static int failures;
 
 #define CHECK(condition) \
     do { if (!(condition)) { printf("fail: %s (line %d)\n", #condition, __LINE__); failures++; } } while (0)
+
+#include "win32_route_test.h"
 
 // EXT-WIN-13: nothing under extended/window names a renderer. The toasts wake whatever the
 // application registered with dxc_notify_set_wake when an answer arrives, and no one before.
@@ -228,44 +231,32 @@ static void first_window_placement(void) {
 static void resize_predraw_decisions(void) {
     struct dxc_resize resize;
     memset(&resize, 0, sizeof resize);
-    // Maximised from 624x472: drawn ahead, on the CPU.
-    CHECK(dxc_resize_predraw_wanted(&resize, 1, 0, 1024, 728, 624, 472, 624, 472) == 1);
-    // Not without CPU frames, not while a frame is being drawn, not for a minimised window.
-    CHECK(dxc_resize_predraw_wanted(&resize, 0, 0, 1024, 728, 624, 472, 624, 472) == 0);
-    CHECK(dxc_resize_predraw_wanted(&resize, 1, 1, 1024, 728, 624, 472, 624, 472) == 0);
-    CHECK(dxc_resize_predraw_wanted(&resize, 1, 0, 0, 0, 624, 472, 624, 472) == 0);
+    // Maximised from 624x472: drawn ahead (resize frames are always on the CPU).
+    CHECK(dxc_resize_predraw_wanted(&resize, 0, 1024, 728, 624, 472, 624, 472) == 1);
+    // Not while a frame is being drawn, not for a minimised window.
+    CHECK(dxc_resize_predraw_wanted(&resize, 1, 1024, 728, 624, 472, 624, 472) == 0);
+    CHECK(dxc_resize_predraw_wanted(&resize, 0, 0, 0, 624, 472, 624, 472) == 0);
     // A frame change that keeps the client size, or a size already on screen: nothing to draw.
-    CHECK(dxc_resize_predraw_wanted(&resize, 1, 0, 624, 472, 624, 472, 624, 472) == 0);
-    CHECK(dxc_resize_predraw_wanted(&resize, 1, 0, 496, 720, 624, 472, 496, 720) == 0);
+    CHECK(dxc_resize_predraw_wanted(&resize, 0, 624, 472, 624, 472, 624, 472) == 0);
+    CHECK(dxc_resize_predraw_wanted(&resize, 0, 496, 720, 624, 472, 496, 720) == 0);
     // Inside a drag WM_SIZE draws each step.
     dxc_resize_begin_drag(&resize);
-    CHECK(dxc_resize_predraw_wanted(&resize, 1, 0, 1024, 728, 624, 472, 624, 472) == 0);
+    CHECK(dxc_resize_predraw_wanted(&resize, 0, 1024, 728, 624, 472, 624, 472) == 0);
     dxc_resize_end_drag(&resize);
 
     // Issue 245: inside a drag each step is drawn ahead too, by its own rule, so the window
     // never has a new rectangle for the length of a draw with the old picture in it.
-    CHECK(dxc_resize_drag_predraw_wanted(&resize, 1, 0, 1, 616, 472, 624, 472) == 0);
+    CHECK(dxc_resize_drag_predraw_wanted(&resize, 0, 1, 616, 472, 624, 472) == 0);
     dxc_resize_begin_drag(&resize);
-    CHECK(dxc_resize_drag_predraw_wanted(&resize, 1, 0, 1, 616, 472, 624, 472) == 1);
-    CHECK(dxc_resize_drag_predraw_wanted(&resize, 1, 0, 1, 632, 480, 624, 472) == 1);
-    // Not for a move that keeps the size, an empty client area, GPU frames, a frame already
+    CHECK(dxc_resize_drag_predraw_wanted(&resize, 0, 1, 616, 472, 624, 472) == 1);
+    CHECK(dxc_resize_drag_predraw_wanted(&resize, 0, 1, 632, 480, 624, 472) == 1);
+    // Not for a move that keeps the size, an empty client area, a frame already
     // being drawn, or where it is turned off.
-    CHECK(dxc_resize_drag_predraw_wanted(&resize, 1, 0, 1, 624, 472, 624, 472) == 0);
-    CHECK(dxc_resize_drag_predraw_wanted(&resize, 1, 0, 1, 0, 472, 624, 472) == 0);
-    CHECK(dxc_resize_drag_predraw_wanted(&resize, 0, 0, 1, 616, 472, 624, 472) == 0);
-    CHECK(dxc_resize_drag_predraw_wanted(&resize, 1, 1, 1, 616, 472, 624, 472) == 0);
-    CHECK(dxc_resize_drag_predraw_wanted(&resize, 1, 0, 0, 616, 472, 624, 472) == 0);
+    CHECK(dxc_resize_drag_predraw_wanted(&resize, 0, 1, 624, 472, 624, 472) == 0);
+    CHECK(dxc_resize_drag_predraw_wanted(&resize, 0, 1, 0, 472, 624, 472) == 0);
+    CHECK(dxc_resize_drag_predraw_wanted(&resize, 1, 1, 616, 472, 624, 472) == 0);
+    CHECK(dxc_resize_drag_predraw_wanted(&resize, 0, 0, 616, 472, 624, 472) == 0);
     dxc_resize_end_drag(&resize);
-    // The wait for a composition per step follows the compositor's generation unless asked.
-    // Every build waits unless asked not to (compose-rust#926).
-    CHECK(dxc_resize_drag_flush_wanted(-1, 20348) == 1);
-    CHECK(dxc_resize_drag_flush_wanted(-1, 19045) == 1);
-    CHECK(dxc_resize_drag_flush_wanted(-1, 22000) == 1);
-    CHECK(dxc_resize_drag_flush_wanted(-1, 26100) == 1);
-    CHECK(dxc_resize_drag_flush_wanted(-1, 0) == 1);
-    CHECK(dxc_resize_drag_flush_wanted(0, 20348) == 0);
-    CHECK(dxc_resize_drag_flush_wanted(1, 26100) == 1);
-
     struct dxc_predrawn predrawn;
     memset(&predrawn, 0, sizeof predrawn);
     CHECK(dxc_predrawn_take(&predrawn, 1024, 728) == 0);
@@ -1644,19 +1635,109 @@ static int nv_above(HWND above, HWND below) {
     return 0;
 }
 
-// FR-81 on a real window, on the route [comp] names: two plain views of the application's (a
-// STATIC and an EDIT) attached, placed, clipped, holed, ordered, focused and detached, and
-// alive after the window closed. Pixels are not read; what the windows were given is.
-static void fr81_native_views_in_a_real_window(int comp) {
-    const char *route = comp ? "dcomp" : "gdi";
-    if (!real_windows_ok) { printf("skip: fr81_native_views_in_a_real_window %s\n", route); return; }
-    _putenv(comp ? "DXC_DCOMP=1" : "DXC_DCOMP=0");
+// DirectComposition is the window's only route (compose-rust #1175), with no swapchain child
+// window (the GDI route had one). The window keeps its redirection surface: size changes are
+// painted into it (#319), so it is not made with WS_EX_NOREDIRECTIONBITMAP. What the window took
+// is read from the window itself, not from the log.
+static int dcomp_window_is_on_composition(HWND hwnd) {
+    LONG_PTR ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+    if ((ex & WS_EX_NOREDIRECTIONBITMAP) != 0) {
+        printf("note: the window has no redirection surface to paint a size change into (ex style 0x%08lx)\n",
+               (unsigned long)ex);
+        return 0;
+    }
+    // The GDI route's swapchain child was of this class.
+    if (FindWindowExW(hwnd, NULL, L"ComposeRustSurface", NULL) != NULL) {
+        printf("note: the window has the GDI route's swapchain child\n");
+        return 0;
+    }
+    return 1;
+}
+
+static void dcomp_open_and_check(const char *title) {
     struct dxc_native_window w;
     memset(&w, 0, sizeof w);
-    int opened = open_test_window(&w, comp ? "native views dcomp" : "native views gdi");
+    if (!open_test_window(&w, title)) {
+        printf("fail: %s: the window could not be made\n", title);
+        failures++;
+        return;
+    }
+    pump_all();
+    CHECK(dcomp_window_is_on_composition((HWND)w.window));
+    dxc_native_window_destroy(w.window);
+    pump_all();
+    dxc_native_window_release(w.window);
+}
+
+// With nothing asked, the window opens on DirectComposition.
+/**
+ * The adapter is chosen without being asked: a hardware one where any makes a device, WARP
+ * otherwise (a VM or a CI runner with no GPU). No environment variable decides it.
+ */
+static void adapter_choice_is_hardware_else_warp(void) {
+    CHECK(dxc_adapter_choice(0) == DXC_ADAPTER_WARP);
+    CHECK(dxc_adapter_choice(1) == DXC_ADAPTER_HARDWARE);
+    CHECK(dxc_adapter_choice(3) == DXC_ADAPTER_HARDWARE);
+    CHECK(strcmp(dxc_adapter_choice_reason(0), "no hardware adapter") == 0);
+    // Software is not hardware: the flag, and the Microsoft Basic Render Driver without it
+    // (the GitHub runners, run 48233676984).
+    CHECK(dxc_adapter_is_hardware(0, 0x10DE, 0x2204));
+    CHECK(!dxc_adapter_is_hardware(DXC_ADAPTER_FLAG_SOFTWARE, 0x10DE, 0x2204));
+    CHECK(!dxc_adapter_is_hardware(0, 0x1414, 0x8C));
+    CHECK(dxc_adapter_is_hardware(0, 0x1414, 0x1234));
+}
+
+static void dcomp_is_the_only_route(void) {
+    if (!real_windows_ok) { printf("skip: dcomp_is_the_only_route\n"); return; }
     _putenv("DXC_DCOMP=");
+    dcomp_open_and_check("dcomp default");
+}
+
+// DXC_DCOMP is no longer read: neither 0 nor 1 changes the route.
+static void dcomp_switch_is_gone(void) {
+    if (!real_windows_ok) { printf("skip: dcomp_switch_is_gone\n"); return; }
+    _putenv("DXC_DCOMP=0");
+    dcomp_open_and_check("dcomp with DXC_DCOMP=0");
+    _putenv("DXC_DCOMP=1");
+    dcomp_open_and_check("dcomp with DXC_DCOMP=1");
+    _putenv("DXC_DCOMP=");
+}
+
+// The window library's test seam: while set, an open acts as if DirectComposition could not
+// be set up. Defined in win32_window.c and kept out of the public header.
+extern void dxc_test_fail_composition(int32_t fail);
+
+// Where DirectComposition cannot be set up, the open fails with DXC_OPEN_COMP_FAILED (13) and
+// leaves no window behind. There is no quiet GDI window instead.
+static void dcomp_failure_fails_the_open(void) {
+    if (!real_windows_ok) { printf("skip: dcomp_failure_fails_the_open\n"); return; }
+    int32_t before = dxc_native_window_count();
+    dxc_test_fail_composition(1);
+    struct dxc_native_window w;
+    memset(&w, 0, sizeof w);
+    int32_t result = dxc_native_window_open("dcomp failed", 320, 240, &w);
+    dxc_test_fail_composition(0);
+    CHECK(result == 13);
+    CHECK(dxc_native_window_count() == before);
+    if (result == 0) {
+        dxc_native_window_destroy(w.window);
+        pump_all();
+        dxc_native_window_release(w.window);
+    }
+    // The next open, with nothing failing, is a window on DirectComposition again.
+    dcomp_open_and_check("dcomp after a failure");
+}
+
+// FR-81 on a real window: two plain views of the application's (a
+// STATIC and an EDIT) attached, placed, clipped, holed, ordered, focused and detached, and
+// alive after the window closed. Pixels are not read; what the windows were given is.
+static void fr81_native_views_in_a_real_window(void) {
+    if (!real_windows_ok) { printf("skip: fr81_native_views_in_a_real_window\n"); return; }
+    struct dxc_native_window w;
+    memset(&w, 0, sizeof w);
+    int opened = open_test_window(&w, "native views");
     if (!opened) {
-        printf("fail: fr81 the window could not be made on the %s route\n", route);
+        printf("fail: fr81 the window could not be made\n");
         failures++;
         return;
     }
@@ -1726,18 +1807,10 @@ static void fr81_native_views_in_a_real_window(int comp) {
     dxc_native_view_set_visible(w.window, 2, 1);
     pump_all();
     CHECK(nv_above(field_box, box));
-    // The composition route has no swapchain child; a machine without composition falls back
-    // to the GDI route, which has one.
-    HWND surface = FindWindowExW(hwnd, NULL, L"ComposeRustSurface", NULL);
-    if (comp && surface != NULL) printf("note: fr81 asked for dcomp, the window took the gdi route\n");
-    if (surface == NULL) {
-        CHECK(comp);
-        printf("note: fr81 dcomp container layered=%d\n",
-               (GetWindowLongPtrW(box, GWL_EXSTYLE) & WS_EX_LAYERED) != 0 ? 1 : 0);
-    } else {
-        CHECK(nv_above(box, surface));
-        CHECK((GetWindowLongPtrW(surface, GWL_STYLE) & WS_CLIPSIBLINGS) != 0);
-    }
+    // DirectComposition is the only route: no swapchain child, and the containers are layered.
+    CHECK(FindWindowExW(hwnd, NULL, L"ComposeRustSurface", NULL) == NULL);
+    printf("note: fr81 dcomp container layered=%d\n",
+           (GetWindowLongPtrW(box, GWL_EXSTYLE) & WS_EX_LAYERED) != 0 ? 1 : 0);
 
     // The pointer over a view: the window sets no cursor and the scene hears it leave, once;
     // back over the scene, it hears it come in before the move.
@@ -1753,7 +1826,7 @@ static void fr81_native_views_in_a_real_window(int comp) {
     SendMessageW(hwnd, WM_ACTIVATE, WA_ACTIVE, 0);
     nv_events(kinds, ids, 16);
     if (GetFocus() != hwnd) {
-        printf("skip: fr81 focus on the %s route (the window has no keyboard here)\n", route);
+        printf("skip: fr81 focus (the window has no keyboard here)\n");
     } else {
         int32_t id = -1;
         dxc_native_view_focus(w.window, 2);
@@ -1944,6 +2017,12 @@ static void edit_menu_entries(void) {
     // An empty field: only Paste, and only with something to paste.
     dxc_edit_menu_entries(DXC_EDIT_MENU_ON | DXC_EDIT_MENU_KNOWN | DXC_EDIT_MENU_EDITABLE, 0, e);
     CHECK(!e[0].enabled && !e[1].enabled && !e[2].enabled && !e[3].enabled);
+    // A masked field (#416): Cut and Copy greyed even with a selection, the rest as before.
+    dxc_edit_menu_entries(editing | DXC_EDIT_MENU_SELECTION | DXC_EDIT_MENU_MASKED, 1, e);
+    CHECK(entry_is(e[0], DXC_EDIT_CUT, 0, 0) && entry_is(e[1], DXC_EDIT_COPY, 0, 0));
+    CHECK(e[2].enabled && e[3].enabled);
+    dxc_edit_menu_entries(DXC_EDIT_MENU_ON | DXC_EDIT_MENU_MASKED, 1, e);
+    CHECK(!e[0].enabled && !e[1].enabled && e[2].enabled && e[3].enabled);
 
     // A choice presses Control and the entry's letter; a dismissed menu (0) presses nothing.
     CHECK(dxc_edit_menu_key(DXC_EDIT_CUT) == 'X' && dxc_edit_menu_key(DXC_EDIT_COPY) == 'C');
@@ -2281,6 +2360,36 @@ static void nfr8_uia_states_read_as_uia_states(void) {
     dxc_test_uia_sdk_numbers(sdk);
     CHECK(DXC_UIA_TOGGLE_ON == sdk[0] && DXC_UIA_TOGGLE_INDETERMINATE == sdk[1]);
     CHECK(DXC_UIA_EXPANDED == sdk[2] && DXC_UIA_LEAF == sdk[3]);
+}
+
+// #419: a combobox points at the option its value names, while focus stays in the field. The
+// option offers SelectionItem, so the window can raise ElementSelected on it, and the combobox
+// opens and closes.
+static void issue419_uia_the_combobox_value_names_the_active_option(void) {
+    struct dxc_element els[5];
+    els[0] = uia_element(1, -1, DXC_ROLE_COMBO_BOX, "Fruit", 0, 0,
+                         DXC_STATE_ENABLED | DXC_STATE_FOCUSED | DXC_STATE_EXPANDABLE | DXC_STATE_EXPANDED,
+                         DXC_ACTION_PRESS);
+    strncpy_s(els[0].value, sizeof els[0].value, "Banana", _TRUNCATE);
+    els[0].flags = DXC_ELEMENT_HAS_VALUE;
+    els[1] = uia_element(2, -1, DXC_ROLE_LIST, "", 0, 30, DXC_STATE_ENABLED, 0);
+    els[2] = uia_element(3, 2, DXC_ROLE_LIST_ITEM, "Apple", 0, 30, DXC_STATE_ENABLED, DXC_ACTION_PRESS);
+    els[3] = uia_element(4, 2, DXC_ROLE_LIST_ITEM, "Banana", 0, 60, DXC_STATE_ENABLED, DXC_ACTION_PRESS);
+    els[4] = uia_element(5, 2, DXC_ROLE_LIST_ITEM, "Banana", 0, 90, DXC_STATE_ENABLED | DXC_STATE_SELECTED,
+                         DXC_ACTION_PRESS);
+    // Of two options with the name, the selected one.
+    CHECK(dxc_uia_active_option(els, 5, 0) == 4);
+    els[4].states = DXC_STATE_ENABLED;
+    CHECK(dxc_uia_active_option(els, 5, 0) == 3);
+    CHECK(dxc_uia_patterns(&els[3]) & DXC_UIA_SELECTION_ITEM);
+    CHECK(dxc_uia_patterns(&els[0]) & DXC_UIA_EXPAND_COLLAPSE);
+    CHECK(dxc_uia_expand_state(els[0].states) == DXC_UIA_EXPANDED);
+    // Only a combobox points, and only at a name an option has.
+    CHECK(dxc_uia_active_option(els, 5, 1) == -1);
+    strncpy_s(els[0].value, sizeof els[0].value, "Durian", _TRUNCATE);
+    CHECK(dxc_uia_active_option(els, 5, 0) == -1);
+    els[0].flags = 0;
+    CHECK(dxc_uia_active_option(els, 5, 0) == -1);
 }
 
 // Expand and Collapse use the control's own action, then a press that would change the state.
@@ -2699,6 +2808,7 @@ static void trackpad_pan_from_direct_manipulation(void) {
 int main(int argc, char **argv) {
     ext_win_13_toasts_wake_the_registered_callback();
     resize_decisions();
+    route_tests();
     resize_predraw_decisions();
     probe_judge_arithmetic();
     function_keys_reach_the_scene();
@@ -2726,10 +2836,11 @@ int main(int argc, char **argv) {
     nfr8_uia_each_control_offers_its_patterns();
     nfr8_uia_states_read_as_uia_states();
     nfr8_uia_expand_and_collapse_become_actions();
+    issue419_uia_the_combobox_value_names_the_active_option();
     nfr8_uia_runtime_ids_follow_the_scene_id();
     nfr8_uia_focus_and_hit_test();
-    // The software adapter, for a runner with no GPU.
-    _putenv("DXC_D3D12_WARP=1");
+    // No GPU on a runner: the window takes WARP on its own (dxc_adapter_choice).
+    adapter_choice_is_hardware_else_warp();
     fr19_9_app_caption_strip_is_client_area();
     fr53_two_windows_have_independent_state();
     fr53_window_position_round_trips();
@@ -2742,8 +2853,10 @@ int main(int argc, char **argv) {
     fr53_destroying_one_window_does_not_quit();
     fr53_activate_reports_focus();
     fr96_minimise_and_session_lock_hide_the_window();
-    fr81_native_views_in_a_real_window(0);
-    fr81_native_views_in_a_real_window(1);
+    fr81_native_views_in_a_real_window();
+    dcomp_is_the_only_route();
+    dcomp_switch_is_gone();
+    dcomp_failure_fails_the_open();
     nfr8_uia_reader_requests_reach_the_scene();
     fr72_filter_lines_become_dialog_patterns();
     media_queue_is_empty_at_first();
@@ -2765,7 +2878,6 @@ int main(int argc, char **argv) {
         dxc_native_poll_event(NULL);
         dxc_native_clipboard_write(argv[0]);
         dxc_native_set_edit_menu(NULL, 0);
-        dxc_native_set_raster_resize(1);
         (void)dxc_native_window_is_zoomed();
         void *pixels = NULL;
         int32_t row_bytes = 0, width = 0, height = 0;

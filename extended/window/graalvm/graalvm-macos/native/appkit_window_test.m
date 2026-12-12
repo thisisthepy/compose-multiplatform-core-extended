@@ -86,8 +86,17 @@ static struct measured check_chrome(const struct style *style, NSWindow *window,
           (__bridge void *)window.toolbar);
     CHECK(strcmp(window.title.UTF8String, style->name) == 0, "%s: the title is carried, got %s",
           style->name, window.title.UTF8String);
-    float out[6];
+    float out[7];
     dxc_native_window_title_bar(view, out);
+    // FR-19.10: the plain bar, as a real titled window with no toolbar has it on this release.
+    NSWindow *plain = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 200, 100)
+                                                  styleMask:NSWindowStyleMaskTitled
+                                                    backing:NSBackingStoreBuffered
+                                                      defer:YES];
+    float plain_bar = (float)(plain.frame.size.height - plain.contentLayoutRect.size.height);
+    CHECK(plain_bar > 0, "%s: a titled window has a bar, got %.2f", style->name, plain_bar);
+    CHECK(out[6] == plain_bar, "%s: plain bar reported as %.2f, a plain window has %.2f", style->name,
+          out[6], plain_bar);
     result.bar_height = out[0] - out[1];
     result.close_min_x = out[2];
     result.zoom_max_x = out[3];
@@ -181,6 +190,35 @@ static void check_accessibility(NSWindow *window, void *view_pointer) {
     int32_t trusted = -1, count = -1;
     int32_t error = dxc_native_ax_api_probe(&trusted, &count);
     printf("AX API from this process: trusted=%d, AXWindows error=%d, windows=%d\n", trusted, error, count);
+}
+
+// #419: a combobox links to the list box holding its active option, and the list box reports
+// that option as its selected child.
+static void check_combobox(void *view_pointer) {
+    NSView *view = (__bridge NSView *)view_pointer;
+    struct dxc_ax_element elements[4];
+    elements[0] = record(11, -1, "AXComboBox", "Fruit", 0, DXC_AX_HAS_VALUE, 0);
+    strncpy(elements[0].value, "Banana", sizeof elements[0].value - 1);
+    elements[1] = record(12, -1, "AXList", "", 0, 0, 40);
+    elements[2] = record(13, 1, "AXGroup", "Apple", 0, 0, 40);
+    elements[3] = record(14, 1, "AXGroup", "Banana", 0, DXC_AX_SELECTED_CHILD, 70);
+    for (int i = 0; i < 4; i++) elements[i].linked = -1;
+    elements[0].linked = 1;
+    dxc_native_set_accessibility(elements, 4, view_pointer);
+    NSArray *roots = view.accessibilityChildren;
+    CHECK(roots.count == 2, "the combobox and the list box are in the view, got %lu", (unsigned long)roots.count);
+    if (roots.count != 2) return;
+    NSAccessibilityElement *combobox = roots[0];
+    NSAccessibilityElement *list = roots[1];
+    NSArray *linked = combobox.accessibilityLinkedUIElements;
+    CHECK(linked.count == 1 && linked[0] == list, "the combobox links to the list box");
+    NSArray *selected = list.accessibilitySelectedChildren;
+    CHECK(selected.count == 1, "one selected child, got %lu", (unsigned long)selected.count);
+    if (selected.count == 1) {
+        CHECK([((NSAccessibilityElement *)selected[0]).accessibilityLabel isEqualToString:@"Banana"],
+              "the active option is the list box's selected child");
+    }
+    CHECK(list.accessibilityLinkedUIElements.count == 0, "the list box links to nothing");
 }
 
 // The window's appearance against the application's: the theme's scheme wins, zero follows.
@@ -436,6 +474,41 @@ static void check_editing_shortcuts(NSWindow *window, void *view_pointer) {
     while (dxc_native_poll_event(&event)) {}
 }
 
+// A masked field has focus (#416): secure input on, the input method held to ASCII-capable
+// sources with nothing marked, and Edit > Cut and Copy disabled. All of it back on blur.
+static BOOL validates(DxcView *view, NSMenuItem *item) {
+    return [(id<NSMenuItemValidation>)view validateMenuItem:item];
+}
+
+static void check_secure_text_input(NSWindow *window, void *view_pointer) {
+    DxcView *view = (__bridge DxcView *)view_pointer;
+    [window makeFirstResponder:view];
+    NSMenuItem *copy = [[NSMenuItem alloc] initWithTitle:@"Copy" action:@selector(copy:) keyEquivalent:@"c"];
+    NSMenuItem *cut = [[NSMenuItem alloc] initWithTitle:@"Cut" action:@selector(cut:) keyEquivalent:@"x"];
+    NSMenuItem *paste = [[NSMenuItem alloc] initWithTitle:@"Paste" action:@selector(paste:) keyEquivalent:@"v"];
+    CHECK(validates(view, copy) && validates(view, cut), "Copy and Cut start enabled");
+    CHECK(dxc_native_secure_text_input() == 0, "secure input starts off");
+
+    [view setMarkedText:@"\u3131" selectedRange:NSMakeRange(1, 0) replacementRange:NSMakeRange(NSNotFound, 0)];
+    dxc_native_set_secure_text_input(1);
+    CHECK(dxc_native_secure_text_input() == 1, "a masked field turns secure input on");
+    CHECK(IsSecureEventInputEnabled(), "the system reports secure event input on");
+    CHECK(![view hasMarkedText], "what was being composed is let go");
+    NSArray *allowed = view.inputContext.allowedInputSourceLocales;
+    CHECK(allowed.count == 1 && [allowed[0] isEqual:NSAllRomanInputSourcesLocaleIdentifier],
+          "only ASCII-capable input sources are allowed");
+    CHECK(!validates(view, copy) && !validates(view, cut), "Copy and Cut are disabled");
+    CHECK(validates(view, paste), "Paste stays");
+    dxc_native_set_secure_text_input(1);
+    dxc_native_set_secure_text_input(0);
+    CHECK(dxc_native_secure_text_input() == 0, "blur turns secure input off");
+    CHECK(!IsSecureEventInputEnabled(), "a second on was not counted twice: the system reports it off");
+    CHECK(view.inputContext.allowedInputSourceLocales == nil, "every input source is allowed again");
+    CHECK(validates(view, copy) && validates(view, cut), "Copy and Cut are enabled again");
+    struct dxc_event event;
+    while (dxc_native_poll_event(&event)) {}
+}
+
 static int menus_tracked;
 
 // A right click puts up no menu of the window's own while no text menu is set, which is how
@@ -566,7 +639,7 @@ static void vresize_test_draw_callback(void *context) {
     } else {
         vresize_presents_with_transaction_no++;
     }
-    float out[6];
+    float out[7];
     dxc_native_window_title_bar(vresize_test_view, out);
     float bar_height = out[0] - out[1];
     if (vresize_draw_calls == 0) {
@@ -609,7 +682,7 @@ static void check_one_step_vertical_resize_title_bar(NSWindow *window, void *vie
     CHECK(layer.presentsWithTransaction == NO,
           "layer.presentsWithTransaction should be NO before setFrameSize");
 
-    float before[6];
+    float before[7];
     dxc_native_window_title_bar(view_pointer, before);
     float initial_bar_height = before[0] - before[1];
     CHECK(initial_bar_height > 0, "initial title bar height should be positive, got %.2f",
@@ -647,7 +720,7 @@ static void check_one_step_vertical_resize_title_bar(NSWindow *window, void *vie
           initial_bar_height, vresize_min_bar_height, vresize_max_bar_height);
 
     spin(0.1);
-    float after[6];
+    float after[7];
     dxc_native_window_title_bar(view_pointer, after);
     float settled_bar_height = after[0] - after[1];
     CHECK(fabsf(settled_bar_height - initial_bar_height) < 1.0f,
@@ -735,6 +808,7 @@ int main(void) {
             CHECK(strstr(snapshot, "AXMinimizeButton") != NULL, "a minimise button is in the snapshot");
         }
         check_accessibility(windows[0], opened[0].view);
+        check_combobox(opened[1].view);  // another window: the first keeps its form for the checks below
         check_slot_root(windows[0], opened[0].view);
         check_appearance(windows[0]);
         check_backing_change(windows[0], opened[0].view);
@@ -744,6 +818,7 @@ int main(void) {
         check_editing_shortcuts(windows[0], opened[0].view);
         check_modifier_keys(windows[0], opened[0].view);
         check_right_click_menus(windows[0], opened[0].view);
+        check_secure_text_input(windows[0], opened[0].view);
         check_popup_menu();
         check_layer_resize_sync(opened[0].view);
         check_one_step_vertical_resize_title_bar(windows[0], opened[0].view);

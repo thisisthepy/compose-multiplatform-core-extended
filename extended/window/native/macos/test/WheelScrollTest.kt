@@ -24,6 +24,7 @@ import platform.AppKit.NSEvent
 import platform.AppKit.NSEventTypeMouseMoved
 import platform.CoreFoundation.CFRelease
 import platform.CoreGraphics.CGEventCreateScrollWheelEvent2
+import platform.CoreGraphics.CGEventSetTimestamp
 import platform.CoreGraphics.CGEventSetIntegerValueField
 import platform.CoreGraphics.CGPoint
 import platform.CoreGraphics.CGScrollEventUnit
@@ -164,6 +165,9 @@ class WheelScrollTest {
             wheel2 = 0,
             wheel3 = 0,
         )!!
+        // A scroll event made with no source has timestamp 0 (WindowEvent.TIME_UNKNOWN once read
+        // back); AppKit's own carry the uptime, in nanoseconds here, seconds in NSEvent.timestamp.
+        CGEventSetTimestamp(made, (NSProcessInfo.processInfo.systemUptime * 1e9).toULong())
         if (phase != 0L) CGEventSetIntegerValueField(made, kCGScrollWheelEventScrollPhase, phase)
         if (momentum != 0L) CGEventSetIntegerValueField(made, kCGScrollWheelEventMomentumPhase, momentum)
         try {

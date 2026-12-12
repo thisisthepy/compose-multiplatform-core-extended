@@ -100,4 +100,22 @@ class AccessibilityRecordsTest {
         AppKitWindowPlatform.deliver(request(2, AccessibleAction.SET_VALUE), sink) { "Grace" }
         assertEquals(listOf(Triple(3, AccessibleAction.PRESS, null), Triple(2, AccessibleAction.SET_VALUE, "Grace")), heard)
     }
+
+    @Test
+    fun issue419_a_combobox_links_to_its_list_box_and_the_active_option_is_a_selected_child() {
+        val elements = listOf(
+            AccessibleElement(
+                ElementRole.COMBO_BOX, 0f, 0f, 100f, 30f, "Fruit", id = 1, value = "Banana",
+                states = AccessibleState.ENABLED or AccessibleState.FOCUSED or AccessibleState.EXPANDABLE,
+            ),
+            AccessibleElement(ElementRole.LIST, 0f, 30f, 100f, 60f, "", id = 2),
+            AccessibleElement(ElementRole.LIST_ITEM, 0f, 30f, 100f, 30f, "Apple", id = 3, parentId = 2),
+            AccessibleElement(ElementRole.LIST_ITEM, 0f, 60f, 100f, 30f, "Banana", id = 4, parentId = 2),
+        )
+        val buffer = read(encodeAccessibilityRecords(elements))
+        assertEquals(1, buffer.getInt(0 * AX_RECORD_BYTES + AX_LINKED_OFFSET), "the combobox links to the list box")
+        assertEquals(-1, buffer.getInt(1 * AX_RECORD_BYTES + AX_LINKED_OFFSET), "the list box links to nothing")
+        assertEquals(0, buffer.getInt(2 * AX_RECORD_BYTES + 16) and AX_SELECTED_CHILD)
+        assertEquals(AX_SELECTED_CHILD, buffer.getInt(3 * AX_RECORD_BYTES + 16) and AX_SELECTED_CHILD, "Banana is selected in its list")
+    }
 }

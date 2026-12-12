@@ -25,7 +25,14 @@ if [[ "$got" != "$sha256" ]]; then
     exit 1
 fi
 rm -rf "${out:?}/include" "${out:?}/x64"
-unzip -q -o "$package" 'build/native/include/*' 'build/native/x64/WebView2LoaderStatic.lib' -d "$out/unpacked"
+# Python's zipfile, not unzip: the windows runners have no unzip.
+"$(command -v python3 || command -v python)" -I -c '
+import sys, zipfile
+with zipfile.ZipFile(sys.argv[1]) as z:
+    for name in z.namelist():
+        if name.startswith("build/native/include/") or name == "build/native/x64/WebView2LoaderStatic.lib":
+            z.extract(name, sys.argv[2])
+' "$package" "$out/unpacked"
 mv "$out/unpacked/build/native/include" "$out/include"
 mv "$out/unpacked/build/native/x64" "$out/x64"
 rm -rf "${out:?}/unpacked"

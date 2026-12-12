@@ -31,13 +31,15 @@ done < <(find "$root" -name module.yaml -not -path '*/build/*' | sort)
 
 if [[ "${1:-}" == "--built" ]]; then
   found=0
+  python="$(command -v python3 || command -v python)"
   # Amper writes packed klibs (a zip with default/manifest) or, with -nopack, a directory.
   while IFS= read -r klib; do
     found=1
     if [[ -d "$klib" ]]; then
       name="$(sed -n 's/^unique_name=//p' "$klib/default/manifest")"
     else
-      name="$(unzip -p "$klib" default/manifest | sed -n 's/^unique_name=//p')"
+      # Python, not unzip: the windows runners have no unzip.
+      name="$("$python" -I -c 'import sys, zipfile; sys.stdout.write(zipfile.ZipFile(sys.argv[1]).read("default/manifest").decode())' "$klib" | sed -n 's/^unique_name=//p')"
     fi
     name="${name//\\/}" # the manifest is a properties file, so ':' is written as '\:'
     case "$name" in

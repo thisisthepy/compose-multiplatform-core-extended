@@ -50,12 +50,14 @@ fun systemEditMenu(clipboardHasText: Boolean): List<ContextMenuItem> =
  * an editable field (and text on the clipboard, which the window asks the system about),
  * Select All some text. [described] false is a field the caller cannot describe, for which
  * only Paste is judged, by the clipboard, as the macOS window judges it ([systemEditMenu]).
+ * [masked] is a password field: Cut and Copy are greyed whatever is selected (#416).
  */
 data class EditMenuState(
     val hasSelection: Boolean = true,
     val editable: Boolean = true,
     val hasText: Boolean = true,
     val described: Boolean = true,
+    val masked: Boolean = false,
 ) {
     companion object {
         /** A focused field nobody described. */
@@ -71,6 +73,7 @@ data class EditMenuState(
 fun win32EditMenuFlags(state: EditMenuState?): Int {
     if (state == null) return 0
     var flags = WIN32_EDIT_MENU_ON
+    if (state.masked) flags = flags or WIN32_EDIT_MENU_MASKED
     if (!state.described) return flags
     flags = flags or WIN32_EDIT_MENU_KNOWN
     if (state.hasSelection) flags = flags or WIN32_EDIT_MENU_SELECTION
@@ -85,3 +88,4 @@ private const val WIN32_EDIT_MENU_KNOWN = 2
 private const val WIN32_EDIT_MENU_SELECTION = 4
 private const val WIN32_EDIT_MENU_EDITABLE = 8
 private const val WIN32_EDIT_MENU_HAS_TEXT = 16
+private const val WIN32_EDIT_MENU_MASKED = 32

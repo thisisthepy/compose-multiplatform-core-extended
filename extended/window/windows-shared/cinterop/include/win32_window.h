@@ -211,8 +211,12 @@ int32_t dxc_native_frame_begin(void *swapchain_pointer, void **texture_out);
 void dxc_native_frame_end(void *queue_pointer);
 void dxc_native_set_draw_callback(dxc_draw_frame_fn callback, void *isolate_thread);
 void dxc_native_set_frame_callback(void *callback, void *isolate_thread);
-void dxc_native_set_raster_resize(int32_t enabled);
 int32_t dxc_native_frame_mode(void);
+// For the resize probe: the handoffs between the composition visual and the redirection surface
+// (#319) since the window opened, oldest first, up to max: when each began and ended on the
+// performance counter in ms, and where it went (1 to the redirection surface, 0 back to the
+// visual). Returns how many were written.
+int32_t dxc_native_route_handoffs(double *began, double *ended, int32_t *to_redirection, int32_t max);
 int32_t dxc_native_raster_begin(void **pixels, int32_t *row_bytes, int32_t *width, int32_t *height);
 void dxc_native_raster_end(void);
 // When the frame drawn now will be on the screen, in nanoseconds on the performance counter.

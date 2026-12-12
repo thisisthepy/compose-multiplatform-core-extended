@@ -65,9 +65,6 @@ private external fun beginFrame(swapchain: Pointer?, resourceOut: Pointer?): Int
 @CFunction("dxc_native_frame_end")
 private external fun endFrame(queue: Pointer?)
 
-@CFunction("dxc_native_set_raster_resize")
-private external fun setRasterResize(enabled: Int)
-
 @CFunction("dxc_native_frame_mode")
 private external fun frameMode(): Int
 
@@ -253,12 +250,6 @@ class Win32GraalWindow @OptIn(InternalWindowApi::class) internal constructor(
 
     /** Copies the CPU frame into the window, before the message that asked for it returns. */
     fun rasterEnd() = nativeRasterEnd()
-
-    /**
-     * Asks for resize frames as CPU pixels, copied into the window before the resize
-     * returns, or for GPU frames only.
-     */
-    fun setRasterResize(enabled: Boolean) = setRasterResize(if (enabled) 1 else 0)
 
     /** Sets the mouse cursor to [shape], one of the cursor numbers the C side defines. */
     fun setCursor(shape: Int) = setCursorShape(shape)

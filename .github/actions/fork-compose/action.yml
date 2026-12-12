@@ -84,8 +84,7 @@ runs:
       run: |
         set -euo pipefail
         echo "ANDROIDX_JDK21=$JAVA_HOME" >> "$GITHUB_ENV"
-        # What the Linux job always built with. A macOS runner has half the memory and keeps
-        # the build's own settings, as the foundation macOS job does.
+        # What the Linux job always built with. A macOS runner is sized below.
         if [[ "$RUNNER_OS" == Linux ]]; then
           mkdir -p ~/.gradle
           cat >> ~/.gradle/gradle.properties <<PROPERTIES
@@ -93,6 +92,27 @@ runs:
         org.gradle.workers.max=4
         org.gradle.jvmargs=-Xmx11g -XX:MaxMetaspaceSize=2g -XX:+UseParallelGC -Dlint.nullness.ignore-deprecated=true -Dfile.encoding=UTF-8
         kotlin.compiler.execution.strategy=in-process
+        PROPERTIES
+        fi
+        # A macOS runner (macos-26 arm64: 3 cores, 7 GB) took the repository's own settings,
+        # a 12 GB Gradle heap and an 8 GB Kotlin daemon: 20 GB of heap on 7 GB. In fork-425 the
+        # daemon died 23 min into foundation's compileKotlinDesktop (about 3 min in fork-424)
+        # and the in-process fallback ran into the task's 1 h timeout. The two heaps are sized
+        # to the runner here, the Gradle heap with Kotlin/Native in it about 45 % of memory and
+        # the daemon about 35 %, one worker a core; a daemon that dies fails the build instead
+        # of falling back (~/.gradle/gradle.properties overrides the repository's).
+        if [[ "$RUNNER_OS" == macOS ]]; then
+          memory_mb=$(( $(sysctl -n hw.memsize) / 1048576 ))
+          cores=$(sysctl -n hw.ncpu)
+          gradle_mb=$(( memory_mb * 45 / 100 ))
+          daemon_mb=$(( memory_mb * 35 / 100 ))
+          echo "runner: ${memory_mb} MB, ${cores} cores; Gradle heap ${gradle_mb} MB, Kotlin daemon ${daemon_mb} MB, ${cores} workers"
+          mkdir -p ~/.gradle
+          cat >> ~/.gradle/gradle.properties <<PROPERTIES
+        org.gradle.workers.max=$cores
+        org.gradle.jvmargs=-Xmx${gradle_mb}m -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC -Dlint.nullness.ignore-deprecated=true -Dfile.encoding=UTF-8 -Dkotlin.daemon.jvm.options=-XX:MaxMetaspaceSize=1g,-Xmx${daemon_mb}m
+        kotlin.daemon.jvmargs=-XX:MaxMetaspaceSize=1g -Xmx${daemon_mb}m
+        kotlin.daemon.useFallbackStrategy=false
         PROPERTIES
         fi
 
@@ -141,6 +161,30 @@ runs:
             "$RUNNER_TEMP/skiko-mingw/out/windows-x64"
         fi
 
+
+    - name: Memory and Kotlin daemon logs when the publish failed
+      if: failure() && steps.restore.outputs.cache-hit != 'true'
+      id: diagnostics
+      shell: bash
+      run: |
+        set +e
+        out="$RUNNER_TEMP/gradle-diagnostics"
+        mkdir -p "$out"
+        { date; uname -a
+          if [[ "$RUNNER_OS" == macOS ]]; then sysctl hw.memsize hw.ncpu vm.swapusage; vm_stat; else free -m; fi
+          ps -axo pid,rss,vsz,etime,command | sort -k2 -nr | head -20
+        } > "$out/memory.txt" 2>&1
+        cp "${TMPDIR:-/tmp}"/kotlin-daemon*.log "$out/" 2>/dev/null
+        cp ~/.gradle/daemon/*/daemon-*.out.log "$out/" 2>/dev/null
+        cat "$out/memory.txt"
+        echo "name=gradle-diagnostics-${{ github.job }}-${{ runner.os }}-${{ runner.arch }}-$(date +%s%N)" >> "$GITHUB_OUTPUT"
+    - name: Keep the memory and daemon logs
+      if: failure() && steps.diagnostics.outputs.name != ''
+      uses: actions/upload-artifact@v4
+      with:
+        name: ${{ steps.diagnostics.outputs.name }}
+        path: ${{ runner.temp }}/gradle-diagnostics/
+        retention-days: 7
     - name: Check what is in the local repository
       shell: bash
       run: python3 -I extended/compose/check-local.py

@@ -5,6 +5,125 @@ adds: the window modules, the design systems, the skiko scripts and the packagin
 
 ## Unreleased
 
+### Window modules (`org.thisisthepy.compose.window`)
+
+- **Feature.** The macOS windows report the plain title bar's height with their caption:
+  `WindowCaption.plainHeight` (common and Kotlin/Native) and `TitleBarMetrics.plainHeight`
+  (GraalVM), the bar of a titled window with no toolbar as AppKit frames it on the running
+  release (`NSWindow.frameRectForContentRect:styleMask:`), so content that clears only the bar
+  can start below it under a unified toolbar too (compose-rust#1223, FR-19.10). It is measured,
+  not a constant; it is null on Windows and Linux. `dxc_native_window_title_bar` now fills seven
+  floats, the seventh this height: a caller's buffer must hold seven.
+
+- **Fix.** A Kotlin/Native macOS window draws its first frame as it opens
+  (`MacosWindow.setContent`), not on its display clock's first tick, so it is never blank
+  until the clock first fires; embedders no longer call `ComposeWindowHost.drawFrame()` after
+  `setContent` themselves (compose-rust t32c, `docs/frame-clock.md`).
+
+- **Fix.** On the Kotlin/Native macOS window, a native view's frame and visible region set
+  before the view is attached are kept and applied when it is attached
+  (`MacosNativeViews.attach`). They were dropped, so a view attached after the scene had laid
+  out stayed unplaced while the scene stood still.
+
+- **Breaking.** The Windows window has one route, DirectComposition; the GDI route and its
+  `DXC_DCOMP` switch are removed (compose-rust #1175). On the GDI route a size change reached
+  DWM as two updates, the rectangle and then the copy, and about one drag step in a hundred
+  showed a frame of the previous size (compose-rust#926); a DirectComposition step commits its
+  frame and size together. The fork's minimum, Windows 10 1809, has everything the route needs
+  (Windows 8.1). Where DirectComposition cannot be set up, `dxc_native_window_open` now fails
+  with 13 and an error on standard error (`compose-rust: dcomp: error: ...`) instead of opening a
+  GDI window, on the Kotlin/Native and GraalVM paths alike. `DXC_RESIZE_SWAPCHAIN`,
+  `DXC_RESIZE_HIDE_EARLY`, `DXC_SURFACE_RETURN` and `DXC_PREDRAW_FLUSH`, which named the GDI
+  route's swapchain child, are gone too. The resize probe's gates the GDI route had (the bounds
+  judge, the judged drags at 2 %, every drag settling within 2 px) are now DirectComposition's.
+
+- **Fix.** A maximise, restore or snap on the Windows window no longer shows a frame of
+  another size (#319). Windows hands out the resize token that binds a commit to the window's
+  rectangle only inside the size-move loop; every other size change reached DWM as two
+  changes, the commit and the rectangle, a composition apart (run 47352794065: on windows-2025
+  the new frame cut to the old rectangle, on windows-2022 the old picture at the new origin).
+  Now every size change, edge drags included, is painted into the window's GDI redirection
+  surface in `WM_SIZE`, which DWM resizes together with the window (the old GDI route measured
+  0 and 1 of 114 maximise and restore frames wrong, run 47307919692); at rest frames go to the
+  DirectComposition visual. The handoffs show the same picture at the same size on both sides:
+  to the redirection surface before the window takes the size, back to the visual in the
+  commit of a frame of the new size. Outside a drag that happens before the window takes the
+  size, in `WM_NCCALCSIZE`: the frame is drawn, written into the composition surface, DWM is
+  waited for once (`DwmFlush`), and the visual comes back in a commit that is not waited for,
+  issued from build 22000 8 ms before DWM's next composition and below it right after the
+  `DwmFlush` (run 48247728480: 0 wrong of 96 each way on its own build, 5 and 9 the other way).
+  The rectangle follows in about 1.5 ms, so the commit cannot land in the old rectangle and is
+  on its way when DWM first composes the new one, which DWM otherwise showed with the old
+  picture (run 48230774346, states
+  runs: 0 of 96 size changes wrong on windows-2022 and 5 of 96 on windows-2025, against 5 and
+  19 of 192 with the visual back after `WM_SIZE`). The posted return to the visual is gone. The window keeps its redirection bitmap. The
+  one-colour backing behind the frame (`DXC_DCOMP_BACKING`) is gone; it hid part of the fault
+  from the probe and was not its cause. `DXC_DCOMP_COMMIT`, `DXC_DCOMP_SHRINK_WAIT`,
+  `DXC_DCOMP_DRAG`, `DXC_DCOMP_DRAG_NO_TAKEN_WAIT` and `DXC_DCOMP_DRAG_RULE`, the commit orders
+  this replaces, are gone. The synchronized commit (the interop compositor's device, the resize
+  token, `DXC_DCOMP_SYNC`) is gone too: a size change commits nothing, so it had nothing left to
+  carry. The probe gates the frames at each handoff. Below build 22000 (Server 2022, Windows
+  10) about one handoff to the visual in 200 still shows a wrong frame with the immediate commit
+  (9 of 1898 over four windows-2022 runs; any deliberate delay was 25 to 40 times worse,
+  probe-11), which is accepted: there the gate allows at most 1 wrong frame and 1 wrong handoff
+  in each states run, by the build the window logs, and the strip and bounds gates do not count
+  that frame again; from build 22000 it allows none (README, "What remains below build 22000").
+
+- **Breaking.** The Windows window has one drawing path: no environment variable chooses how it
+  draws, commits or waits. `DXC_DCOMP_COMMIT`, `DXC_DCOMP_SHRINK_WAIT`, `DXC_DCOMP_DRAG`,
+  `DXC_DCOMP_SURFACES`, `DXC_DCOMP_UPLOAD`, `DXC_DCOMP_BACKING`, `DXC_DCOMP_DRAG_RULE`,
+  `DXC_DCOMP_DRAG_NO_TAKEN_WAIT`, `DXC_DCOMP_SYNC`, `DXC_DRAG_FLUSH`, `DXC_DRAG_PREDRAW`,
+  `DXC_RESIZE_PREDRAW`, `DXC_RESIZE_PRIORITY` and `DXC_D3D12_WARP` are no longer read, and their non-default ways
+  (the hold of a shrinking drag step among them) are deleted; each default is the path, so a
+  window that set none of them draws as before. The window logs the path once it opens
+  (`compose-rust: dcomp: one path:`). The remaining
+  variables only log, measure or drive the probe (README, "One path, no switches").
+  Resize frames are always drawn on the CPU: `dxc_native_set_raster_resize` and Kotlin's
+  `Win32Loop.setRasterResize` (and the GraalVM window's `setRasterResize`) are deleted with the
+  GPU way of drawing a size change, which a renderer that never called them took. On probe-8
+  (run 48623975010) that way showed the old picture in 7 of 47 and 18 of 58 frames on
+  windows-2025 and 11 of 40 and 20 of 61 on windows-2022; the CPU frames, gated in the same run,
+  took a median 0.9 ms and at most 16.4 ms to draw (README, "One path, no switches").
+  The Direct3D 12 adapter is chosen on its own: a hardware one where any makes a device, WARP
+  otherwise (a VM or a machine with no GPU, which before needed `DXC_D3D12_WARP=1` and
+  otherwise failed to open), logged as `compose-rust: d3d12: adapter: ...`. The Microsoft
+  Basic Render Driver, which the GitHub Windows runners list without the software flag, counts
+  as no hardware adapter.
+
+- **Feature.** A combobox, its list box and its options reach every screen reader with the
+  active option: UIA `ComboBox` / `List` / `ListItem` with a `SelectionItem_ElementSelected` event
+  on the active option, AT-SPI `ROLE_COMBO_BOX` / `ROLE_LIST_BOX` / `ROLE_LIST_ITEM` with
+  `active-descendant-changed`, web `role="combobox"` / `listbox` / `option` with
+  `aria-expanded` and `aria-activedescendant`, and macOS `AXSelectedChildren` and
+  `AXLinkedUIElements` in both macOS windows. One rule in common (`activeOptionIndex`) decides the option from the
+  combobox's value; see `window/docs/combobox-accessibility.md` (#419, DarkPyonix/compose-rust#942).
+  On Windows a UI Automation client reads a real window's combobox, list box and options and
+  the `SelectionItem_ElementSelected` event in CI (`win32_uia_combobox_gate`).
+
+- **Fix.** `MacosWindow.onFrameRendered` has one meaning on every path: the scene's frame, from
+  the canvas handed to the scene to its drawing flushed and submitted. A display-clock frame used
+  to count from before `nextDrawable` to after the present, the compositor's wait included
+  (2.6-17.6 ms medians against 0.06-0.37 ms for the same scene), so numbers from the two paths
+  could not be compared. (compose-rust fork ask t32b)
+
+- **Feature.** A masked text field is treated as one (#416; its accessibility is #392). The scene
+  reads `ImeOptions.keyboardType` (Password or NumberPassword) when a field's input session starts
+  and calls the new `WindowPlatform.setMaskedTextInput(true)`, then `false` when it ends. The
+  macOS windows (Kotlin/Native and GraalVM) turn on `EnableSecureEventInput` and keep the input
+  method off (ASCII-capable sources only, no marked text) while it is on, and the GraalVM
+  window's Edit > Cut and Copy are disabled. The Windows edit menu takes `DXC_EDIT_MENU_MASKED`
+  (`EditMenuState(masked = true)`), which greys Cut and Copy. See
+  `window/docs/masked-text-field.md`.
+
+### Building the fork
+
+- **Fix.** The fork's scripts download from Maven Central through the mirror the build names,
+  like its Gradle and Kotlin toolchain builds: `skiko/build-skiko-mingw.sh` takes skiko's root
+  files from `COMPOSE_MAVEN_MIRROR`, and `window/kotlin` and `window/kotlin.bat` take the
+  Kotlin/Native prebuilt from `KOTLIN_DEFAULT_MAVEN_CENTRAL_URL`, each falling back to
+  repo1.maven.org only when it is not set. repo1 answered compose-rust TRAIN 32's Windows
+  static kit with 429. The mirror holds every file these ask for.
+
 ### Design systems (`org.thisisthepy.compose.designsystem`)
 
 - **New.** `ColorRole.StackFrameHighlight` and `ColorRole.FocusedStackFrameHighlight` (compose-rust's 47 and

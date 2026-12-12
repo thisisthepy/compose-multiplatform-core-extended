@@ -1,0 +1,16 @@
+# Secure event input for a masked (password) field (#416, docs/masked-text-field.md), as
+# MacosWindow.setMaskedTextInput calls it.
+#
+# EnableSecureEventInput and DisableSecureEventInput are Carbon's (HIToolbox), and Kotlin/Native
+# ships no Carbon platform library, so the three calls are declared here and Carbon is linked.
+# The declarations are those of <HIToolbox/CarbonEvents.h>: OSStatus is a 32-bit int, Boolean
+# an unsigned char. The GraalVM window calls the same three from appkit_window.m.
+package = org.thisisthepy.compose.window.macos.secureinput
+
+linkerOpts = -framework Carbon
+
+---
+
+extern int EnableSecureEventInput(void);
+extern int DisableSecureEventInput(void);
+extern unsigned char IsSecureEventInputEnabled(void);

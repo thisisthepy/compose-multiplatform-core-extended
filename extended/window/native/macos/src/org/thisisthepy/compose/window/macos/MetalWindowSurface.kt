@@ -36,7 +36,6 @@ class MetalWindowSurface(private val window: MacosWindow) : WindowSurface {
 
     override fun begin(width: Int, height: Int): FrameTarget? {
         if (width <= 0 || height <= 0) return null
-        val begun = kotlin.time.TimeSource.Monotonic.markNow()
         val scale = window.window.backingScaleFactor
         metal.resize(width / scale, height / scale, scale)
         val drawableWidth = MetalSurface.roundUp(width)
@@ -59,15 +58,20 @@ class MetalWindowSurface(private val window: MacosWindow) : WindowSurface {
         MetalSurface.startFrame(surface.canvas)
         surface.canvas.save()
         surface.canvas.translate(0f, (drawableHeight - height).toFloat())
+        // onFrameRendered counts the scene's frame: from here, the canvas handed to the scene, to
+        // its drawing submitted. The drawable wait above and the present below are not in it.
+        val handed = kotlin.time.TimeSource.Monotonic.markNow()
 
         return object : FrameTarget {
             override val surface: Surface = surface
 
             override fun close() {
+                var rendered = -1L
                 try {
                     metal.overlay?.invoke(surface.canvas, width, height)
                     surface.canvas.restore()
                     surface.flushAndSubmit()
+                    rendered = handed.elapsedNow().inWholeNanoseconds
                     val commands = metal.queue.commandBuffer()
                     if (commands != null) {
                         commands.commit()
@@ -79,8 +83,7 @@ class MetalWindowSurface(private val window: MacosWindow) : WindowSurface {
                     target.close()
                 }
                 window.frameDrawn()
-                val elapsed = begun.elapsedNow().inWholeNanoseconds
-                window.onFrameRendered?.invoke(elapsed)
+                if (rendered >= 0) window.onFrameRendered?.invoke(rendered)
                 window.onFrameDrawn?.invoke(width, height)
             }
         }

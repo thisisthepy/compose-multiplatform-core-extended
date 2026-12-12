@@ -45,11 +45,16 @@
 // judge nothing; the exit status does not change. Their modes exit 0 unless the capture
 // failed, as drag does.
 // PROBE_DRAW_MS=<n> makes every frame take n ms longer, for a renderer that is slow to draw.
-// PROBE_RASTER=0 draws resize frames on the GPU (the window's DXGI path) instead of the CPU.
 // PROBE_SAVE=<dir> writes the first faulty frames there as BMP files.
 // PROBE_SAVE_PHASE=<phase> (with PROBE_SAVE) also writes every composed frame of that phase,
 // faulty or not, as phase-NNN-<phase>.bmp, the first PROBE_SAVE_LIMIT (default 16) of them.
 // PROBE_VERBOSE=1 prints every composed frame judged, not only the faulty ones.
+// PROBE_AUDIT=<dir> (instrumentation only; the window is not touched): for the first
+// PROBE_AUDIT_LIMIT (default 40) frames the strip judge flags, and every 25th frame it does not
+// up to 8 (controls), writes the whole frame as audit-NNN-<flagged|control>.bmp and one line to
+// <dir>\audit.txt: the frame, its phase, the window rect, the client rect on screen and DWM's
+// extended frame bounds read at capture, the size last drawn, the judge's readings (right edge x,
+// bottom edge y, each strip found or not) and the 14 pixels inward of each edge (BGR hex).
 // Bounds (states mode, report-only; it does not change the verdict or the exit status): the
 // picture's left and right on the row and its top and bottom on the column, for every composed
 // frame. A size change has two right answers, the state before it (the last frame of the phase
@@ -57,9 +62,9 @@
 // frame that is neither, within 1 px on every side, is "probe: BOUNDS": a picture drawn at the
 // wrong origin or at the old size inside the new rectangle with the rest transparent, which the
 // strips cannot see because the picture still ends in its own strips.
-// DXC_DCOMP=1 (read by the window) opens it on DirectComposition instead of the GDI route;
-// the window says which route it took ("compose-rust: dcomp: route"), and the memory lines
-// the probe asks for at rest and at the end carry it too ("route=").
+// The window is on DirectComposition, its only route (compose-rust #1175); it says so
+// ("compose-rust: dcomp: route"), and the memory lines the probe asks for at rest and at the
+// end carry it too ("route=").
 // Exit status: 0 when no composed frame was faulty (states) or always (the drag modes, unless
 // the capture failed), 1 otherwise.
 #define COBJMACROS
@@ -207,6 +212,8 @@ static void gpu_paint(ID3D12Resource *texture, int32_t width, int32_t height) {
 }
 
 static int probe_frames_cpu;
+// The size of the last frame drawn on the CPU, for PROBE_AUDIT.
+static volatile LONG probe_drawn_width, probe_drawn_height;
 static int probe_frames_gpu;
 
 // The stand-in renderer, called by the window wherever it needs a frame.
@@ -218,6 +225,8 @@ static void probe_draw(void *unused) {
         int32_t row_bytes = 0, width = 0, height = 0;
         if (dxc_native_raster_begin(&pixels, &row_bytes, &width, &height) == 0) {
             probe_fill((uint8_t *)pixels, row_bytes, width, height);
+            InterlockedExchange(&probe_drawn_width, width);
+            InterlockedExchange(&probe_drawn_height, height);
             dxc_native_raster_end();
             probe_frames_cpu++;
         }
@@ -299,9 +308,66 @@ static int capture_frames_by_phase[PHASE_DONE + 1];
 static const char *capture_save_dir;
 static int capture_verbose;
 static int capture_save_phase = -1, capture_save_limit = 16, capture_phase_saved;
+static void save_bmp(const char *path, const uint8_t *bits, UINT pitch, UINT width, UINT height);
+static const char *audit_dir;
+static int audit_limit = 40, audit_flagged, audit_controls, audit_unflagged_seen;
+
+/** PROBE_AUDIT: one frame and what the strip judge read in it. Reads the window; never changes it. */
+static void audit_frame(ID3D11DeviceContext *context, ID3D11Texture2D *full_copy, ID3D11Texture2D *frame,
+                        UINT screen_width, UINT screen_height, int faulty, int number, LONG phase,
+                        const uint8_t *row, const uint8_t *column, int right, int bottom, int right_strip,
+                        int bottom_strip) {
+    if (audit_dir == NULL) return;
+    if (faulty) {
+        if (audit_flagged >= audit_limit) return;
+    } else {
+        audit_unflagged_seen++;
+        if (audit_controls >= 8 || audit_unflagged_seen % 25 != 0) return;
+    }
+    HWND window = (HWND)probe_window.window;
+    RECT outer = {0}, client = {0}, extended = {0};
+    GetWindowRect(window, &outer);
+    GetClientRect(window, &client);
+    MapWindowPoints(window, NULL, (POINT *)&client, 2);
+    DwmGetWindowAttribute(window, DWMWA_EXTENDED_FRAME_BOUNDS, &extended, sizeof extended);
+    char name[MAX_PATH];
+    int index = faulty ? audit_flagged : audit_controls;
+    snprintf(name, sizeof name, "%s\\audit-%03d-%s.bmp", audit_dir, index, faulty ? "flagged" : "control");
+    D3D11_MAPPED_SUBRESOURCE whole;
+    ID3D11DeviceContext_CopyResource(context, (ID3D11Resource *)full_copy, (ID3D11Resource *)frame);
+    if (SUCCEEDED(ID3D11DeviceContext_Map(context, (ID3D11Resource *)full_copy, 0, D3D11_MAP_READ, 0, &whole))) {
+        save_bmp(name, (const uint8_t *)whole.pData, whole.RowPitch, screen_width, screen_height);
+        ID3D11DeviceContext_Unmap(context, (ID3D11Resource *)full_copy, 0);
+    }
+    if (faulty) audit_flagged++; else audit_controls++;
+    char text[MAX_PATH];
+    snprintf(text, sizeof text, "%s\\audit.txt", audit_dir);
+    FILE *out = fopen(text, "a");
+    if (out == NULL) return;
+    fprintf(out,
+            "%s frame=%d phase=%s file=%s window=%ld,%ld,%ld,%ld client=%ld,%ld,%ld,%ld dwm_frame=%ld,%ld,%ld,%ld "
+            "drawn=%ldx%ld right=%d right_strip=%d bottom=%d bottom_strip=%d row_inward=",
+            faulty ? "flagged" : "control", number, probe_phase_names[phase], name, outer.left, outer.top,
+            outer.right, outer.bottom, client.left, client.top, client.right, client.bottom, extended.left,
+            extended.top, extended.right, extended.bottom, (long)probe_drawn_width, (long)probe_drawn_height, right,
+            right_strip, bottom, bottom_strip);
+    for (int k = 0; k < 14 && right - k >= 0; k++) {
+        const uint8_t *px = row + (size_t)(right - k) * 4;
+        fprintf(out, "%s%02x%02x%02x", k ? "," : "", px[2], px[1], px[0]);
+    }
+    fprintf(out, " column_inward=");
+    for (int k = 0; k < 14 && bottom - k >= 0; k++) {
+        const uint8_t *px = column + (size_t)(bottom - k) * 4;
+        fprintf(out, "%s%02x%02x%02x", k ? "," : "", px[2], px[1], px[0]);
+    }
+    fprintf(out, "\n");
+    fclose(out);
+}
 // Every composed frame's picture bounds, for the bounds judge after the run.
 struct capture_bound {
     int frame, phase, left, top, right, bottom;
+    // When DWM presented the frame, on the performance counter in ms (the window's clock too).
+    double at;
 };
 #define CAPTURE_BOUNDS_MAX 8192
 static struct capture_bound capture_bounds[CAPTURE_BOUNDS_MAX];
@@ -744,9 +810,13 @@ static DWORD WINAPI capture_thread(LPVOID unused) {
             if (!is_backdrop(column + (size_t)y * 4)) { top = y; break; }
         }
         if (capture_bounds_count < CAPTURE_BOUNDS_MAX) {
-            struct capture_bound bound = {capture_frames, (int)phase, left, top, right, bottom};
+            struct capture_bound bound = {capture_frames, (int)phase, left, top, right, bottom,
+                                          (double)info.LastPresentTime.QuadPart * 1000.0 /
+                                              (double)probe_frequency.QuadPart};
             capture_bounds[capture_bounds_count++] = bound;
         }
+        audit_frame(context, full_copy, frame, screen_width, screen_height, faulty, capture_frames, phase, row, column,
+                    right, bottom, right_strip, bottom_strip);
         if (phase == capture_save_phase && capture_save_dir != NULL && capture_phase_saved < capture_save_limit) {
             ID3D11DeviceContext_CopyResource(context, (ID3D11Resource *)full_copy, (ID3D11Resource *)frame);
             D3D11_MAPPED_SUBRESOURCE whole;
@@ -1315,6 +1385,10 @@ static int bound_is(const struct capture_bound *a, const struct capture_bound *b
  * change and the state after it. Prints the frames that are neither and a summary line; the
  * count it returns does not enter the verdict.
  */
+// The bounds judge's verdict on each stored frame (1: neither before nor after), for the
+// handoff judge.
+static unsigned char capture_bound_wrong[CAPTURE_BOUNDS_MAX];
+
 static int bounds_report(void) {
     int odd = 0, judged = 0;
     int odd_by_phase[PHASE_DONE + 1] = {0};
@@ -1329,6 +1403,7 @@ static int bounds_report(void) {
                 const struct capture_bound *b = &capture_bounds[i];
                 judged++;
                 if (bound_is(b, before) || bound_is(b, after)) continue;
+                capture_bound_wrong[i] = 1;
                 odd++;
                 odd_by_phase[b->phase]++;
                 fprintf(stderr,
@@ -1351,6 +1426,46 @@ static int bounds_report(void) {
     return odd;
 }
 
+/**
+ * The handoff judge (#319): the frames DWM presented while the window handed its frames from the
+ * composition visual to the redirection surface or back, and the first one after each handoff
+ * back, judged by the bounds judge (bounds_report, which runs first). A wrong one is a frame
+ * the switch itself showed. Prints one line per wrong frame and a summary line the workflow
+ * gates on.
+ */
+#define PROBE_HANDOFFS_MAX 1024
+static void handoff_report(void) {
+    static double began[PROBE_HANDOFFS_MAX], ended[PROBE_HANDOFFS_MAX];
+    static int32_t to_redirection[PROBE_HANDOFFS_MAX];
+    int count = (int)dxc_native_route_handoffs(began, ended, to_redirection, PROBE_HANDOFFS_MAX);
+    int frames = 0, wrong = 0, wrong_to[2] = {0, 0}, handoffs_to[2] = {0, 0};
+    for (int h = 0; h < count; h++) {
+        int to = to_redirection[h] ? 1 : 0;
+        handoffs_to[to]++;
+        int after_taken = 0;
+        for (int i = 0; i < capture_bounds_count; i++) {
+            const struct capture_bound *b = &capture_bounds[i];
+            int inside = b->at >= began[h] && b->at <= ended[h];
+            // Back to the visual: the first composition after the commit was taken counts too.
+            int first_after = !to && !after_taken && b->at > ended[h];
+            if (!inside && !first_after) continue;
+            if (first_after) after_taken = 1;
+            frames++;
+            if (!capture_bound_wrong[i]) continue;
+            wrong++;
+            wrong_to[to]++;
+            fprintf(stderr,
+                    "probe: HANDOFF frame %d phase %s at %.1f ms, handoff to the %s %.1f-%.1f ms: picture x %d-%d y %d-%d\n",
+                    b->frame, probe_phase_names[b->phase], b->at, to ? "redirection surface" : "visual", began[h],
+                    ended[h], b->left, b->right, b->top, b->bottom);
+        }
+    }
+    fprintf(stderr,
+            "probe: handoff judge: %d handoffs (to the redirection surface %d, to the visual %d), %d frames at "
+            "them, %d wrong (to the redirection surface %d, to the visual %d)\n",
+            count, handoffs_to[1], handoffs_to[0], frames, wrong, wrong_to[1], wrong_to[0]);
+}
+
 int main(int argc, char **argv) {
     const char *mode = argc > 1 ? argv[1] : "states";
     probe_mode = mode;
@@ -1362,6 +1477,10 @@ int main(int argc, char **argv) {
     QueryPerformanceFrequency(&probe_frequency);
     probe_draw_ms = getenv("PROBE_DRAW_MS") != NULL ? atoi(getenv("PROBE_DRAW_MS")) : 0;
     capture_save_dir = getenv("PROBE_SAVE");
+    audit_dir = getenv("PROBE_AUDIT");
+    if (audit_dir != NULL && audit_dir[0] == '\0') audit_dir = NULL;
+    if (audit_dir != NULL) CreateDirectoryA(audit_dir, NULL);
+    if (getenv("PROBE_AUDIT_LIMIT") != NULL) audit_limit = atoi(getenv("PROBE_AUDIT_LIMIT"));
     const char *save_phase = getenv("PROBE_SAVE_PHASE");
     for (int named = 0; save_phase != NULL && named <= PHASE_DONE; named++) {
         if (strcmp(save_phase, probe_phase_names[named]) == 0) capture_save_phase = named;
@@ -1369,7 +1488,6 @@ int main(int argc, char **argv) {
     if (getenv("PROBE_SAVE_LIMIT") != NULL) capture_save_limit = atoi(getenv("PROBE_SAVE_LIMIT"));
     capture_verbose = getenv("PROBE_VERBOSE") != NULL && strcmp(getenv("PROBE_VERBOSE"), "0") != 0;
     if (capture_save_dir != NULL) CreateDirectoryA(capture_save_dir, NULL);
-    int raster = getenv("PROBE_RASTER") == NULL || strcmp(getenv("PROBE_RASTER"), "0") != 0;
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     // No minimise and maximise animation: it would be composed frames of a window being
     // scaled, which are not what is judged here.
@@ -1402,14 +1520,13 @@ int main(int argc, char **argv) {
         judge_setup(window);
         if (!judge_available) fprintf(stderr, "probe: judges not available on this build (%s)\n", judge_unavailable);
     }
-    fprintf(stderr, "probe: mode %s, draw +%d ms, resize frames on the %s, work area %ld,%ld-%ld,%ld\n", mode,
-            probe_draw_ms, raster ? "CPU" : "GPU", probe_work.left, probe_work.top, probe_work.right,
+    fprintf(stderr, "probe: mode %s, draw +%d ms, work area %ld,%ld-%ld,%ld\n", mode,
+            probe_draw_ms, probe_work.left, probe_work.top, probe_work.right,
             probe_work.bottom);
     if (gpu_setup((ID3D12Device *)probe_window.device) != 0) {
         fprintf(stderr, "probe: GPU frames could not be set up; they are left unpainted\n");
         gpu_broken = 1;
     }
-    dxc_native_set_raster_resize(raster);
     dxc_native_set_draw_callback(probe_draw, NULL);
     SetWindowPos(window, NULL, probe_work.left, probe_work.top, 640, 480, SWP_NOZORDER);
     SetForegroundWindow(window);
@@ -1447,7 +1564,10 @@ int main(int argc, char **argv) {
         fprintf(stderr, "probe: drag lag moves=%d px_median=%d px_p95=%d px_max=%d longest_hold_ms=%d\n", drag_moves,
                 drag_lags[drag_moves / 2], drag_lags[drag_moves * 95 / 100], drag_lag_max, drag_hold_max_ms);
     }
-    if (strcmp(mode, "states") == 0) bounds_report();
+    if (strcmp(mode, "states") == 0) {
+        bounds_report();
+        handoff_report();
+    }
     int clean = !capture_failed && capture_frames > 0 && capture_faulty == 0;
     if (judge_mode) {
         // The judged modes' verdict is their judges': none faulty in a run that judged frames.

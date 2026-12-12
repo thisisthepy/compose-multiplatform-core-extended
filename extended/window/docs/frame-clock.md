@@ -51,6 +51,11 @@ A window has exactly one clock that draws: its display's. Everything else asks i
   scale, first display. Such a draw is the frame for that tick: it clears the dirty mark, so the
   next tick does not draw again unless asked again. `renderTo` stays for embedders that draw
   into a canvas of their own; the window does not call it.
+- **The first frame.** A window draws its first frame as it opens: `MacosWindow.setContent`
+  calls `drawFrame()` once, right after the host has opened, outside a tick (as the frames
+  `updateLayer` draws are). Waiting for the first tick left a new window blank until the link
+  first fired, which on a GitHub macOS runner had not happened 0.4 to 0.6 s after the window
+  opened (compose-rust t32c, run 48726437673). Every later frame is the clock's.
 - **Time.** `frameTimeNanos()` answers the link's target timestamp, so an animation advances by
   display time.
 - **Several windows.** One clock per window and one shared host driver, so each window draws at

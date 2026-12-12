@@ -250,6 +250,8 @@ class AppKitWindowPlatform : WindowPlatform {
 
     override fun endComposition() = endNativeComposition()
 
+    override fun setMaskedTextInput(masked: Boolean) = setNativeSecureTextInput(masked)
+
     /**
      * Compose's context menus are the system's here: the scene hands [showContextMenu] what a
      * field's menu holds, and draws none of its own.
@@ -276,6 +278,7 @@ class AppKitWindowPlatform : WindowPlatform {
             closeMinX = bar.closeMinX?.toDouble(),
             zoomMaxX = bar.zoomMaxX?.toDouble(),
             cornerRadius = bar.cornerRadius?.toDouble(),
+            plainHeight = bar.plainHeight?.toDouble(),
         )
         if (measured != null) lastCaption = measured
         return lastCaption

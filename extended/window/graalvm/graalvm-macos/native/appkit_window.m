@@ -508,6 +508,12 @@ int32_t dxc_native_poll_event(struct dxc_event *out) {
 // answer existed, with every consonant and vowel standing separately.
 static NSString *dxc_marked_text;
 
+// Whether the focused field is masked, a password (dxc_native_set_secure_text_input, #416):
+// secure event input is on, the input method held to ASCII-capable sources, and Cut and Copy
+// disabled while it is.
+static int32_t dxc_secure_text_input;
+void dxc_native_set_secure_text_input(int32_t on);
+
 // Whether a key is being handed to the input context right now. An editing command that
 // arrives while it is came from that key, which the scene has already been given as a
 // key; one that arrives at any other time came from somewhere else and is passed on.
@@ -586,6 +592,8 @@ static NSString *dxc_dropped_paths;
 // dxc_native_context_menu takes: a line per entry, fields separated by a tab (id, enabled,
 // a separator after it, the label).
 static NSString *dxc_text_menu_spec = nil;
+#define DXC_CUT_COMMAND 1
+#define DXC_COPY_COMMAND 2
 #define DXC_PASTE_COMMAND 3
 
 void dxc_native_set_text_menu(const char *spec) {
@@ -861,8 +869,14 @@ void dxc_native_set_cursor(int32_t shape) {
 }
 
 // Paste is greyed out while the clipboard holds no text. Everything else stays available:
-// whether there is a selection to cut or copy is the field's to know.
+// whether there is a selection to cut or copy is the field's to know, except in a masked
+// field, where Cut and Copy are disabled, in the menu bar's Edit menu and in the window's own.
 - (BOOL)validateMenuItem:(NSMenuItem *)item {
+    if (dxc_secure_text_input) {
+        if (item.action == @selector(cut:) || item.action == @selector(copy:)) return NO;
+        if (item.action == @selector(dxcMenuCommand:) &&
+            (item.tag == DXC_CUT_COMMAND || item.tag == DXC_COPY_COMMAND)) return NO;
+    }
     if (item.action == @selector(dxcMenuCommand:) && item.tag == DXC_PASTE_COMMAND) {
         return [NSPasteboard.generalPasteboard stringForType:NSPasteboardTypeString] != nil;
     }
@@ -1546,6 +1560,8 @@ void dxc_native_window_close(
     void *queue_pointer,
     void *layer_pointer
 ) {
+    // A masked field focused as the window goes leaves secure input on for the whole system.
+    dxc_native_set_secure_text_input(0);
     dxc_on_main(^{
     @autoreleasepool {
         // Whatever slot is still attached (a window the system closed under the caller) is
@@ -1584,8 +1600,9 @@ void dxc_native_window_close(
 /**
  * What the title bar's size is worked out from, in points: the window's frame height, the
  * height of the part below the bar, where the close button starts and where the zoom button
- * ends (both -1 where the window has no buttons), whether the window has a toolbar (1 or 0)
- * and the major release of macOS it runs on. `out` holds six floats.
+ * ends (both -1 where the window has no buttons), whether the window has a toolbar (1 or 0),
+ * the major release of macOS it runs on and the plain title bar's height on that release: the
+ * bar AppKit frames for a titled window with no toolbar (FR-19.10). `out` holds seven floats.
  *
  * Raw measurements rather than an answer, because the answer is `macosWindowCaption` in
  * Kotlin, which the Kotlin/Native window also uses, so the two cannot disagree about where
@@ -1604,6 +1621,9 @@ void dxc_native_window_title_bar(void *view_pointer, float *out) {
         out[3] = -1;
         out[4] = 0;
         out[5] = (float)NSProcessInfo.processInfo.operatingSystemVersion.majorVersion;
+        NSRect plain = [NSWindow frameRectForContentRect:NSMakeRect(0, 0, 200, 100)
+                                               styleMask:NSWindowStyleMaskTitled];
+        out[6] = (float)(plain.size.height - 100);
         if (window == nil) {
             return;
         }
@@ -1892,6 +1912,39 @@ int32_t dxc_native_ime_reset(char *out, int32_t capacity) {
     out[used] = 0;
     return (int32_t)used;
 }
+
+/**
+ * Says whether the focused field is masked (#416). On: secure event input on, what the input
+ * method was composing let go, and every scene view's input context held to ASCII-capable
+ * sources, so nothing is marked; Cut and Copy disabled (validateMenuItem:). Off undoes each.
+ * Said twice it counts once, so EnableSecureEventInput and DisableSecureEventInput stay paired.
+ */
+void dxc_native_set_secure_text_input(int32_t on) {
+    dxc_on_main(^{
+        int32_t wanted = on != 0;
+        if (wanted == dxc_secure_text_input) return;
+        dxc_secure_text_input = wanted;
+        if (wanted) {
+            EnableSecureEventInput();
+            if (dxc_marked_text.length > 0) {
+                dxc_marked_text = nil;
+                [NSTextInputContext.currentInputContext discardMarkedText];
+            }
+        } else {
+            DisableSecureEventInput();
+        }
+        NSArray<NSString *> *allowed = wanted ? @[NSAllRomanInputSourcesLocaleIdentifier] : nil;
+        for (NSWindow *window in NSApp.windows) {
+            DxcView *view = dxc_scene_view(window);
+            if (view == nil) continue;
+            [view.inputContext discardMarkedText];
+            view.inputContext.allowedInputSourceLocales = allowed;
+        }
+    });
+}
+
+/** What dxc_native_set_secure_text_input last said, 1 or 0. */
+int32_t dxc_native_secure_text_input(void) { return dxc_secure_text_input; }
 
 // What `WindowPlatform` asks of the window beyond drawing and input. Each takes the window
 // or the view the open call returned and runs on the main thread.

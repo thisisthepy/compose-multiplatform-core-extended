@@ -560,7 +560,7 @@ fun configureNativeWindowChrome(
  * under a toolbar than under the standard bar and has changed between releases.
  */
 fun NativeWindow.measureTitleBar(): TitleBarMetrics {
-    val out = StackValue.get<CFloatPointer>(6 * 4)
+    val out = StackValue.get<CFloatPointer>(7 * 4)
     windowTitleBar(WordFactory.pointer(view), out)
     val close = out.read(2)
     val zoom = out.read(3)
@@ -575,6 +575,7 @@ fun NativeWindow.measureTitleBar(): TitleBarMetrics {
             toolbar = out.read(4) > 0f,
             macosMajor = out.read(5).toInt(),
         )?.toFloat(),
+        plainHeight = out.read(6).takeIf { it > 0f },
     )
 }
 
@@ -827,6 +828,9 @@ private external fun nativeContextMenu(view: Pointer?, items: CCharPointer?): In
 @CFunction("dxc_native_set_text_menu")
 private external fun nativeSetTextMenu(spec: CCharPointer?)
 
+@CFunction("dxc_native_set_secure_text_input")
+private external fun nativeSetSecureTextInput(on: Int)
+
 /** Puts a title on the window. */
 fun NativeWindow.setTitle(title: String) {
     val holder = CTypeConversion.toCString(title)
@@ -865,6 +869,12 @@ fun setNativeImeSpot(x: Float, y: Float) = nativeSetImeSpot(x, y)
 fun endNativeComposition() {
     nativeImeReset(WordFactory.nullPointer(), 0)
 }
+
+/**
+ * Whether the focused field is masked (#416): secure event input, the input method held to
+ * ASCII-capable sources and Edit > Cut and Copy disabled while it is.
+ */
+fun setNativeSecureTextInput(masked: Boolean) = nativeSetSecureTextInput(if (masked) 1 else 0)
 
 /**
  * Shows a context menu at the pointer and answers with the id chosen, or -1.

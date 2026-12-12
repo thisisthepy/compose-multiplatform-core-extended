@@ -55,6 +55,7 @@ class MacosWindowChromeTest {
             origin.x + size.width
         },
         cornerRadius = systemCornerRadius(chrome),
+        plainHeight = macosPlainTitleBarHeight(),
     )
 
     private val macosMajor: Long =
@@ -76,6 +77,19 @@ class MacosWindowChromeTest {
     fun fr19_7_the_simple_window_has_no_toolbar() {
         val window = window(MacosWindowChrome.Simple)
         assertNull(window.toolbar)
+    }
+
+    @Test
+    fun fr19_10_the_plain_bar_height_is_the_bar_of_a_titled_window_with_no_toolbar() {
+        // Measured on a real window of the plain kind, not taken from AppKit's framing alone.
+        val system = window(MacosWindowChrome.System)
+        val bar = system.frame.useContents { size.height } - system.contentLayoutRect.useContents { size.height }
+        assertTrue(bar > 0.0, "a titled window has a bar: $bar")
+        assertEquals(bar, macosPlainTitleBarHeight(), "the plain bar AppKit frames on macOS $macosMajor")
+        val normal = MacosWindowChrome.Modern
+        val tall = assertNotNull(caption(window(normal), normal))
+        assertEquals(bar.toFloat(), tall.plainHeight?.value, "carried with the unified caption")
+        assertTrue(tall.height.value > bar, "the unified caption ${tall.height} is taller than the plain bar $bar")
     }
 
     @Test

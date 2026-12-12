@@ -116,7 +116,10 @@ class ComposeWindowHost(
 
     private val requests = FrameRequestCoalescer()
     private val log = WindowEventLog()
-    private val textInput = SceneTextInput()
+    private val textInput = SceneTextInput().also { input ->
+        // A masked field's focus, for the window's secure input (#416).
+        input.onMaskedChanged = { masked -> platform.setMaskedTextInput(masked) }
+    }
     private val work = FrameDispatcher()
     // The platform's account of when each frame reaches the screen, so an animation moves at
     // the speed of the wall clock whatever the display's refresh rate and however late a frame.

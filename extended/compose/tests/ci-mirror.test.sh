@@ -60,6 +60,21 @@ for workflow in "$workflows"/*.yml; do
 done
 [[ $amper -gt 0 ]] || fail "no workflow under $workflows runs the Kotlin toolchain"
 
+# The fork's scripts that download from Maven Central themselves (curl), outside Gradle and
+# Amper: each asks the mirror the build names, and repo1.maven.org only as the default for when it
+# is not set (compose-rust TRAIN 32: build-skiko-mingw.sh asked repo1 and got 429). A URL of
+# repo1 is allowed only as that default, `${MIRROR_VARIABLE:-https://repo1...}` (`%VAR%` with a
+# default in a .bat), never as a download address of its own. Tests and documents are not scripts
+# that download; the publish scripts name repo1 for what was published there, which is the point.
+direct="$(cd "$repo" && grep -rnE 'https://repo1\.maven\.org' extended \
+    --include='*.sh' --include='*.bat' --include='kotlin' \
+    | grep -vE '/tests/|^extended/publish/' \
+    | grep -vE '\$\{(COMPOSE_MAVEN_MIRROR|KOTLIN_DEFAULT_MAVEN_CENTRAL_URL):-https://repo1\.maven\.org/maven2\}' \
+    | grep -vE 'set "central=https://repo1\.maven\.org/maven2"' || true)"
+if [[ -n "$direct" ]]; then
+    while IFS= read -r line; do fail "downloads from repo1.maven.org, not the mirror: ${line:0:160}"; done <<<"$direct"
+fi
+
 if [[ $failures -gt 0 ]]; then
     echo "$failures failed" >&2
     exit 1

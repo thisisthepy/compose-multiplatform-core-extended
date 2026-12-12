@@ -14,6 +14,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.CommitTextCommand
 import androidx.compose.ui.text.input.FinishComposingTextCommand
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.SetComposingTextCommand
 import kotlinx.coroutines.awaitCancellation
 import org.thisisthepy.compose.window.CaretRect
@@ -37,13 +38,22 @@ class SceneTextInput {
     var isComposing: Boolean = false
         private set
 
+    /**
+     * Hears a masked field's session start (true) and end (false); `ComposeWindow` passes it
+     * to `WindowPlatform.setMaskedTextInput`. Nothing is said for a field that is not masked.
+     */
+    var onMaskedChanged: ((Boolean) -> Unit)? = null
+
     suspend fun run(request: PlatformTextInputMethodRequest): Nothing {
         session = request
+        val masked = isMaskedKeyboard(request.imeOptions.keyboardType)
+        if (masked) onMaskedChanged?.invoke(true)
         try {
             awaitCancellation()
         } finally {
             session = null
             isComposing = false
+            if (masked) onMaskedChanged?.invoke(false)
         }
     }
 
@@ -97,3 +107,11 @@ class SceneTextInput {
         return CaretRect(rect.left, rect.top, rect.right, rect.bottom)
     }
 }
+
+/**
+ * Whether a field with [type] masks its text: a password, which the window keeps from other
+ * processes and from the input method (#416). The keyboard type is what the input session
+ * carries; a field masked by `PasswordVisualTransformation` says `KeyboardType.Password` too.
+ */
+fun isMaskedKeyboard(type: KeyboardType): Boolean =
+    type == KeyboardType.Password || type == KeyboardType.NumberPassword

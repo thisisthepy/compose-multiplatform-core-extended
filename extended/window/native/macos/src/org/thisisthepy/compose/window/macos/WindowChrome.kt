@@ -1,10 +1,16 @@
+@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
+
 package org.thisisthepy.compose.window.macos
 
 import androidx.compose.ui.unit.dp
+import kotlinx.cinterop.useContents
 import org.thisisthepy.compose.window.MacosTitleBar
 import org.thisisthepy.compose.window.TitleBarStyle
 import org.thisisthepy.compose.window.WindowChrome
 import org.thisisthepy.compose.window.macosCaption
+import platform.AppKit.NSWindow
+import platform.AppKit.NSWindowStyleMaskTitled
+import platform.Foundation.NSMakeRect
 
 /**
  * How a macOS window is built: its style mask bit, its title bar and its toolbar.
@@ -101,8 +107,11 @@ fun macosWindowCaption(
     closeMinX: Double?,
     zoomMaxX: Double?,
     cornerRadius: Double? = null,
+    plainHeight: Double? = null,
 ): WindowCaption? {
-    val caption = macosCaption(chrome.toTitleBar(), windowHeight, contentLayoutHeight, closeMinX, zoomMaxX, cornerRadius)
+    val caption = macosCaption(
+        chrome.toTitleBar(), windowHeight, contentLayoutHeight, closeMinX, zoomMaxX, cornerRadius, plainHeight,
+    )
         ?: return null
     if (caption == org.thisisthepy.compose.window.WindowCaption.None) return WindowCaption.None
     return WindowCaption(
@@ -111,7 +120,18 @@ fun macosWindowCaption(
         buttonsAtStart = caption.buttonsAtStart,
         insetTop = caption.insetTop.dp,
         cornerRadius = caption.cornerRadius.dp,
+        plainHeight = caption.plainHeight?.dp,
     )
+}
+
+/**
+ * How tall the plain title bar is on the running release, in points: the bar AppKit frames
+ * for a titled window with no toolbar (FR-19.10). Measured, because Apple does not document it.
+ */
+fun macosPlainTitleBarHeight(): Double {
+    val content = NSMakeRect(0.0, 0.0, 200.0, 100.0)
+    val frame = NSWindow.frameRectForContentRect(content, NSWindowStyleMaskTitled)
+    return frame.useContents { size.height } - 100.0
 }
 
 /** The caption in the common module's form, in points, which `WindowPlatform.caption` answers with. */
@@ -126,5 +146,6 @@ fun WindowCaption.toCommon(): org.thisisthepy.compose.window.WindowCaption =
             insetTop = insetTop.value,
             cornerRadius = cornerRadius.value,
             buttonsDrawnByScene = false,
+            plainHeight = plainHeight?.value,
         )
     }

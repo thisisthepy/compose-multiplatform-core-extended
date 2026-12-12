@@ -41,6 +41,7 @@ import org.thisisthepy.compose.window.WindowEvent
 import org.thisisthepy.compose.window.WindowMeasurement
 import org.thisisthepy.compose.window.macosCornerRadius
 import org.thisisthepy.compose.window.scene.ComposeWindowHost
+import platform.AppKit.NSAllRomanInputSourcesLocaleIdentifier
 import platform.AppKit.NSApplication
 import platform.AppKit.NSBackingStoreBuffered
 import platform.AppKit.NSColor
@@ -274,21 +275,14 @@ class MacosWindow(
 
     val resizeStats = ResizeStats()
 
+    /**
+     * How long the scene's frame took, in nanoseconds, once per drawn frame: from the moment the
+     * scene is handed its canvas until its drawing has been flushed and submitted to the GPU.
+     * It is the scene's own cost, the same for every frame drawn (the display clock's, a live
+     * resize's). Not counted: waiting for the next drawable, the command buffer's commit and
+     * schedule, and the present, which follow the compositor rather than the scene.
+     */
     var onFrameRendered: ((nanos: Long) -> Unit)? = null
-
-    internal fun paintFrame(canvas: Canvas, widthInPixels: Int, heightInPixels: Int) {
-        val size = IntSize(widthInPixels, heightInPixels)
-        measured = size
-        val begun = kotlin.time.TimeSource.Monotonic.markNow()
-        host?.renderTo(canvas, widthInPixels, heightInPixels, window.backingScaleFactor.toFloat())
-        onFrameRendered?.invoke(begun.elapsedNow().inWholeNanoseconds)
-        val scale = window.backingScaleFactor
-        view.frame.useContents {
-            resizeStats.presentAgainst(
-                widthInPixels, heightInPixels, (this.size.width * scale).toInt(), (this.size.height * scale).toInt(),
-            )
-        }
-    }
 
     /**
      * Asks for one frame on the window's next display tick (docs/frame-clock.md). Any number of
@@ -394,6 +388,7 @@ class MacosWindow(
             closeMinX = close?.frame?.useContents { origin.x },
             zoomMaxX = zoom?.frame?.useContents { origin.x + size.width },
             cornerRadius = systemCornerRadius(chrome),
+            plainHeight = macosPlainTitleBarHeight(),
         ) ?: return
         updateCaption(measured)
     }
@@ -950,6 +945,29 @@ class MacosWindow(
         view.inputContext?.discardMarkedText()
     }
 
+    /** What [setMaskedTextInput] last said. */
+    var maskedTextInput: Boolean = false
+        private set
+
+    /**
+     * Whether the focused field is masked, a password (#416). On: secure event input on, so no
+     * other process reads the keys, and the input method let go of and held to ASCII-capable
+     * sources, so nothing is composed. Off undoes both. Said twice it counts once, which keeps
+     * Enable and DisableSecureEventInput paired.
+     */
+    fun setMaskedTextInput(masked: Boolean) {
+        if (masked == maskedTextInput) return
+        maskedTextInput = masked
+        if (masked) {
+            org.thisisthepy.compose.window.macos.secureinput.EnableSecureEventInput()
+            endComposition()
+        } else {
+            org.thisisthepy.compose.window.macos.secureinput.DisableSecureEventInput()
+        }
+        view.inputContext?.allowedInputSourceLocales =
+            if (masked) listOf(NSAllRomanInputSourcesLocaleIdentifier) else null
+    }
+
     private var windowInitialized = false
 
     fun initWindow() {
@@ -1025,7 +1043,15 @@ class MacosWindow(
             content = content,
         )
         this.host = createdHost
-        createdHost.open()
+        // The first frame is drawn as the window opens, outside a tick as updateLayer's frames
+        // are (docs/frame-clock.md, "The first frame"): waiting for the link's first tick left a
+        // new window blank until it fired. It serves what opening asked for, so that is cleared
+        // first; a scene that animates asks for its next tick from drawFrame itself, and a
+        // window that could not draw yet (no drawable) waits for a tick as before.
+        if (createdHost.open()) {
+            clock.served()
+            if (!createdHost.drawFrame()) requestFrame()
+        }
 
         if (ResizeMetrics.enabled) {
             dispatch_after(

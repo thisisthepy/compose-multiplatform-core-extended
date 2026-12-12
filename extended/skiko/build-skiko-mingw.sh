@@ -41,7 +41,9 @@ REVISION="16bca5bed16bb926b6ae62c0a3fd937a7a159690"
 PUBLISHED_AS="0.156.1"
 SKIA_RELEASE="m156-6416302ae5"
 SKIA_URL="https://github.com/JetBrains/skia/releases/download/$SKIA_RELEASE/Skia-$SKIA_RELEASE-windows-Release-x64.zip"
-CENTRAL="https://repo1.maven.org/maven2/org/jetbrains/skiko/skiko/$PUBLISHED_AS"
+# Maven Central through the mirror the build names (CI: Google's copy of Central, which holds
+# skiko's root files); repo1.maven.org, which answers CI with 429, only where none is named.
+CENTRAL="${COMPOSE_MAVEN_MIRROR:-https://repo1.maven.org/maven2}/org/jetbrains/skiko/skiko/$PUBLISHED_AS"
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # skiko's own Gradle build asks Maven Central itself; in CI, COMPOSE_MAVEN_MIRROR puts the

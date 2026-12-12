@@ -174,6 +174,14 @@ interface WindowPlatform {
      */
     fun endComposition() {}
 
+    /**
+     * Whether the focused field is masked (a password), said when its input session starts
+     * and again, false, when it ends (#416, `docs/masked-text-field.md`). A macOS window turns
+     * secure event input on and keeps the input method off while it is true, and disables
+     * Edit > Cut and Copy. The default does nothing, for a window with neither.
+     */
+    fun setMaskedTextInput(masked: Boolean) {}
+
     /** Shows a context menu at the pointer. The answer arrives at [WindowListener.onContextMenuChosen]. */
     fun showContextMenu(items: List<ContextMenuItem>)
 

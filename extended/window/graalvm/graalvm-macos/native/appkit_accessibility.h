@@ -46,7 +46,9 @@ struct dxc_ax_element {
     float y;
     float width;
     float height;
-    int32_t reserved;
+    // For a combobox, the index in this list of the list box holding its active option, which it
+    // reports as AXLinkedUIElements; -1 for none (#419).
+    int32_t linked;
     double number;
     float range_min;
     float range_max;
@@ -59,6 +61,7 @@ struct dxc_ax_element {
 
 _Static_assert(offsetof(struct dxc_ax_element, flags) == 16, "flags offset");
 _Static_assert(offsetof(struct dxc_ax_element, x) == 20, "x offset");
+_Static_assert(offsetof(struct dxc_ax_element, linked) == 36, "linked offset");
 _Static_assert(offsetof(struct dxc_ax_element, number) == 40, "number offset");
 _Static_assert(offsetof(struct dxc_ax_element, range_min) == 48, "range offset");
 _Static_assert(offsetof(struct dxc_ax_element, role) == 56, "role offset");
@@ -78,6 +81,8 @@ enum {
     DXC_AX_VALUE_SETTABLE = 1 << 4,
     DXC_AX_FOCUS_SETTABLE = 1 << 5,
     DXC_AX_HAS_HINT = 1 << 6,
+    // One of its parent's AXSelectedChildren: a list box's active option (#419).
+    DXC_AX_SELECTED_CHILD = 1 << 7,
 };
 
 // The bits of AccessibleState and AccessibleAction this file reads.
@@ -152,6 +157,8 @@ static BOOL dxc_ax_request(int32_t key, int32_t action, NSString *argument) {
 @property (nonatomic, strong) NSNumber *axMin;
 @property (nonatomic, strong) NSNumber *axMax;
 @property (nonatomic, strong) NSArray *kids;
+@property (nonatomic, strong) NSArray *selectedKids;
+@property (nonatomic, strong) NSArray *linkedElements;
 @property (nonatomic, weak) id up;
 @property (nonatomic, weak) NSView *host;
 @end
@@ -183,6 +190,8 @@ static BOOL dxc_ax_request(int32_t key, int32_t action, NSString *argument) {
 - (id)accessibilityParent { return self.up; }
 - (NSArray *)accessibilityChildren { return self.kids ?: @[]; }
 - (NSArray *)accessibilityChildrenInNavigationOrder { return self.accessibilityChildren; }
+- (NSArray *)accessibilitySelectedChildren { return self.selectedKids ?: @[]; }
+- (NSArray *)accessibilityLinkedUIElements { return self.linkedElements ?: @[]; }
 
 // Turned into the screen's coordinates when asked rather than when pushed, so a window that
 // moved answers with where its controls are now.
@@ -392,12 +401,30 @@ void dxc_native_set_accessibility(const struct dxc_ax_element *elements, int32_t
             }
         }
         for (int32_t index = 0; index < count; index++) all[index].kids = kids[index];
+        // #419: each list box's selected children, each combobox's linked list box, and a
+        // notification on a list box whose selected children changed.
+        NSMutableArray<DxcAxElement *> *selectionChanged = [NSMutableArray array];
+        for (int32_t index = 0; index < count; index++) {
+            DxcAxElement *element = all[index];
+            NSMutableArray *selected = [NSMutableArray array];
+            for (DxcAxElement *kid in kids[index]) {
+                if (kid.flags & DXC_AX_SELECTED_CHILD) [selected addObject:kid];
+            }
+            NSArray *before = element.selectedKids ?: @[];
+            if (![before isEqualToArray:selected]) [selectionChanged addObject:element];
+            element.selectedKids = selected;
+            int32_t linked = copy[index].linked;
+            element.linkedElements = (linked >= 0 && linked < count && linked != index) ? @[ all[linked] ] : @[];
+        }
         tree.byKey = kept;
         tree.all = all;
         tree.roots = roots;
         if (structureChanged) NSAccessibilityPostNotification(view, NSAccessibilityLayoutChangedNotification);
         for (DxcAxElement *element in valueChanged) {
             NSAccessibilityPostNotification(element, NSAccessibilityValueChangedNotification);
+        }
+        for (DxcAxElement *element in selectionChanged) {
+            NSAccessibilityPostNotification(element, NSAccessibilitySelectedChildrenChangedNotification);
         }
         for (DxcAxElement *element in focusMoved) {
             NSAccessibilityPostNotification(element, NSAccessibilityFocusedUIElementChangedNotification);

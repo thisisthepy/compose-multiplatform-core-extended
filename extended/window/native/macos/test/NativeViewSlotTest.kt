@@ -245,6 +245,33 @@ class NativeViewSlotTest {
     }
 
     @Test
+    fun a_frame_and_region_set_before_the_view_is_attached_are_applied_when_it_is() = withSlot { f, _ ->
+        // As the scene does when it lays out before the caller attaches: the placing comes first.
+        val content = f.window.window.contentView!!
+        val height = content.bounds.useContents { size.height }
+        f.views.setFrame(7, f.px(SLOT_X + 10), f.px(SLOT_Y + 5), f.px(SLOT_W - 20), f.px(SLOT_H))
+        f.views.setVisibleRegion(7, PixelRect(0, 0, f.px(400), f.px(SLOT_Y + 5 + SLOT_H / 2)), emptyList())
+        val late = SolidView()
+        assertTrue(f.views.attach(7, late.objcPtr().toLong()), "a second view can be attached")
+        val region = f.views.slot(7)!!.region
+        assertEquals(PixelRect(f.px(SLOT_X + 10), f.px(SLOT_Y + 5), f.px(SLOT_W - 20), f.px(SLOT_H)), region.frame)
+        assertEquals(PixelRect(0, 0, f.px(400), f.px(SLOT_Y + 5 + SLOT_H / 2)), region.clip)
+        val frame = late.superview!!.frame
+        frame.useContents {
+            assertEquals((SLOT_X + 10).toDouble(), origin.x, "x of the placing made before attach")
+            assertEquals(height - SLOT_Y - 5 - SLOT_H / 2, origin.y, "y, from the top, of what shows")
+            assertEquals((SLOT_W - 20).toDouble(), size.width)
+            assertEquals((SLOT_H / 2).toDouble(), size.height, "the clip set before attach")
+        }
+
+        // Detached, the slot's placing is forgotten: attached again, it starts unplaced.
+        f.views.detach(7)
+        assertTrue(f.views.attach(7, late.objcPtr().toLong()), "attached again")
+        assertEquals(PixelRect(0, 0, 0, 0), f.views.slot(7)!!.region.frame)
+        f.views.detach(7)
+    }
+
+    @Test
     fun the_view_is_placed_where_set_frame_says_in_points_of_the_backing_scale() = withSlot { f, view ->
         val container = view.superview!!
         val content = f.window.window.contentView!!

@@ -18,6 +18,7 @@ import org.thisisthepy.compose.window.AccessibleAction
 import org.thisisthepy.compose.window.AccessibleElement
 import org.thisisthepy.compose.window.AccessibleState
 import org.thisisthepy.compose.window.ElementRole
+import org.thisisthepy.compose.window.declaredDescriptionOf
 
 /**
  * The scene's semantics, flattened into what a reader is told about each control, and kept up
@@ -255,6 +256,9 @@ internal fun SemanticsNode.describe(parentId: Int, density: Float): AccessibleEl
         ?: editable?.text
     val composeRole = config.getOrNull(SemanticsProperties.Role)
     val declared = SceneDeclaredElementRoles.of?.invoke(config)
+    // A combobox, list box or option that says so in its state description, as compose-rust
+    // writes it (#419): the role, whether it is open, and the option a combobox points at.
+    val described = declaredDescriptionOf(config.getOrNull(SemanticsProperties.StateDescription))
     val toggle = config.getOrNull(SemanticsProperties.ToggleableState)
     val range = config.getOrNull(SemanticsProperties.ProgressBarRangeInfo)
     val canClick = config.getOrNull(SemanticsActions.OnClick) != null
@@ -274,6 +278,7 @@ internal fun SemanticsNode.describe(parentId: Int, density: Float): AccessibleEl
         composeRole == Role.Image -> ElementRole.IMAGE
         composeRole == Role.DropdownList -> ElementRole.COMBO_BOX
         declared != null -> declared
+        described != null -> described.role
         editable != null -> ElementRole.FIELD
         range != null -> if (canSetProgress) ElementRole.SLIDER else ElementRole.PROGRESS
         toggle != null -> ElementRole.CHECKBOX
@@ -308,6 +313,11 @@ internal fun SemanticsNode.describe(parentId: Int, density: Float): AccessibleEl
         states = states or AccessibleState.EXPANDABLE
         if (canCollapse && !canExpand) states = states or AccessibleState.EXPANDED
     }
+    when (described?.expanded) {
+        null -> if (described?.hasPopup == true) states = states or AccessibleState.EXPANDABLE
+        true -> states = states or AccessibleState.EXPANDABLE or AccessibleState.EXPANDED
+        false -> states = states or AccessibleState.EXPANDABLE
+    }
     val password = config.getOrNull(SemanticsProperties.Password) != null
     if (editable != null) {
         states = states or if (canSetText) AccessibleState.EDITABLE else AccessibleState.READ_ONLY
@@ -333,6 +343,8 @@ internal fun SemanticsNode.describe(parentId: Int, density: Float): AccessibleEl
         editable != null && password -> "•".repeat(editable.text.length)
         editable != null -> editable.text
         range != null -> config.getOrNull(SemanticsProperties.StateDescription) ?: range.current.toString()
+        // The role and open state are said natively; what is left is the option it points at.
+        described != null -> described.activeOption
         else -> config.getOrNull(SemanticsProperties.StateDescription)
     }
     val hint = config.getOrNull(SemanticsActions.OnClick)?.label

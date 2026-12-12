@@ -24,6 +24,9 @@
 #define DXC_EDIT_MENU_SELECTION 4
 #define DXC_EDIT_MENU_EDITABLE 8
 #define DXC_EDIT_MENU_HAS_TEXT 16
+// A masked (password) field: Cut and Copy are greyed whatever is selected, described or not,
+// so the field keeps its text off the clipboard without hiding its selection (#416).
+#define DXC_EDIT_MENU_MASKED 32
 
 // The entries, numbered as common's EditMenuId numbers them. These are the menu's command
 // ids too, so a dismissed menu (TrackPopupMenuEx answers 0) is none of them.
@@ -53,11 +56,12 @@ static inline int32_t dxc_edit_menu_entries(int32_t flags, int32_t clipboard_has
     int32_t selection = (flags & DXC_EDIT_MENU_SELECTION) != 0;
     int32_t editable = (flags & DXC_EDIT_MENU_EDITABLE) != 0;
     int32_t text = (flags & DXC_EDIT_MENU_HAS_TEXT) != 0;
+    int32_t masked = (flags & DXC_EDIT_MENU_MASKED) != 0;
     out[0].id = DXC_EDIT_CUT;
-    out[0].enabled = known ? (selection && editable) : 1;
+    out[0].enabled = !masked && (known ? (selection && editable) : 1);
     out[0].separator_before = 0;
     out[1].id = DXC_EDIT_COPY;
-    out[1].enabled = known ? selection : 1;
+    out[1].enabled = !masked && (known ? selection : 1);
     out[1].separator_before = 0;
     out[2].id = DXC_EDIT_PASTE;
     out[2].enabled = clipboard_has_text != 0 && (known ? editable : 1);

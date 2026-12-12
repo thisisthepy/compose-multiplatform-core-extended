@@ -92,127 +92,192 @@ second time after the lift. Not yet recorded.
 
 ## How frames reach the screen
 
-The window has two routes. It takes the GDI route unless `DXC_DCOMP=1` asks for the
-DirectComposition one and the machine can give it, and says which on standard error
-(`compose-rust: dcomp: route dcomp` or `route gdi`, with the reason). Its memory lines end in
-`route=dcomp` or `route=gdi`.
+The window has one route, DirectComposition. It says so on standard error
+(`compose-rust: dcomp: route dcomp ...`), and its memory lines end in `route=dcomp`. At rest
+every frame goes to the composition visual; for the length of a size change the frames are
+painted into the window's GDI redirection surface instead ("A size change" below, #319).
 
-The GDI route is the default because of what a real GPU showed (2026-11-21, a real
-application dragged by hand): the DirectComposition route left a see-through strip inside the
-border on a fast drag that grows the window, and the picture slid on a drag of the left or top
-edge. The GDI route showed neither. The route's order of a drag step has changed since ("A
-step of a drag" below); it stays behind the switch until a real GPU shows it as good.
+### DirectComposition is the only route
+
+**Minimum.** The window supports Windows 10 version 1809 (build 17763) and later, the minimum
+the fork's packaging declares (`extended/packaging`, `min_windows` = `10.0.17763.0`), on
+Windows Server 2019 and later with the Desktop Experience. What the DirectComposition route
+needs is older than that: `DCompositionCreateDevice2`, `IDCompositionDesktopDevice` and
+`IDCompositionVisual2` (Windows 8.1) and layered child windows (Windows 8). The window itself
+already needs Windows 10 1703 for per-monitor DPI awareness v2. So no supported Windows lacks
+DirectComposition. The window keeps its GDI redirection surface (it is not made with
+`WS_EX_NOREDIRECTIONBITMAP`): every Windows has one, and size changes are painted into it.
+
+**Why the GDI route is gone** (compose-rust #1175). The GDI route showed every frame through
+the redirection surface and a swapchain on a child window, with a handoff between the two at
+every size change; the child was a surface DWM composes on its own, and its handoffs showed
+the child's old picture now and then (compose-rust#684, #926). Keeping GDI as a silent
+fallback would also have hidden a broken machine. What that route had right is kept: the
+redirection surface during a size change, below.
+
+**A size change gets no resize token, so it is painted into the redirection surface (#319).**
+A commit and the window's rectangle are two changes to DWM. Windows can bind them (the private
+synchronized commit with the window's resize token, build 22000 and later), but it hands out a
+token only inside the size-move loop: every maximise, restore, first show and plain
+`SetWindowPos` logged `no resize token` (run 47338589144 and every later windows-2025 run), and
+turning the synchronized commit off changed nothing for them (run 47307919692, windows-2025:
+maximise 19 of 24 wrong frames either way). There is no supported way to put a maximise or a
+shell snap inside that loop, and nothing at all before build 22000. With every size change in
+the redirection surface nothing is committed during one, so the synchronized commit (and
+`DXC_DCOMP_SYNC`) is gone; the device is `DCompositionCreateDevice2`'s on every Windows. So a frame committed for a
+size change landed a composition apart from its rectangle, in whichever order the build gave
+(run 47352794065): on windows-2025 the commit first (the 1024x720 frame cut to the restored
+rectangle with its invisible borders, x 8-638 y 1-478; on restore the restored frame inside the
+maximised rectangle, x 0-623), on windows-2022 the rectangle first (the old picture at the
+maximised origin, x 0-623). Until #319 a one-colour backing behind the frame hid part of this
+from the bounds judge; it was a mask, not the cause, and it is gone. Without it the composition
+route measured maximise and restore 58 of 114 wrong frames on windows-2025 and 64 on
+windows-2022.
+
+The redirection surface is resized by DWM together with the window, and a frame copied into it
+before `WM_SIZE` returns lands with the new rectangle. Measured on the GDI route, whose size
+changes went through it (run 47307919692, bounds judge): maximise and restore 0 of 114 on
+windows-2022 and 1 of 114 on windows-2025; its edge drags 0 of 812 judged frames on
+windows-2025. Snaps (left-half and back) were 4 and 50 of 114 on that route with the same
+picture (x 8-503 y 1-471) as on the composition route, so that residue is not the
+presentation's and is followed apart.
+
+### A size change
+
+One rule for every size change (maximise, restore, snap, Win and an arrow, a change of DPI,
+each step of an edge drag), in `win32_route.h`, tested on any OS by `win32_shared_test.c`:
+
+1. **Handoff to the redirection surface**, in `WM_NCCALCSIZE`, before the window takes the new
+   rectangle, when frames are going to the visual: the picture at the size the window still
+   has is drawn on the CPU and copied into the redirection surface (`BitBlt`, `GdiFlush`), the
+   visual is taken off the window (`SetRoot(NULL)`, committed and waited for until DWM has
+   taken it). Both sides of that commit show the same picture at the same size and place, so a
+   composition between them shows nothing wrong.
+2. **Back to the visual, ahead**, outside a drag, still in `WM_NCCALCSIZE`: the frame of the
+   new size is drawn on the CPU, written into the composition surface, DWM is waited for once
+   (`DwmFlush`, as before every drag step), and the visual is put back with that frame in a
+   commit that is not waited for (`SetRoot(visual)`, `Commit`). Then the window takes the size.
+   DWM composes the new rectangle at its first composition after the window took it, with the
+   old picture (a shrink: the old picture cut, the new area see-through; DWM's own, not
+   user32's copy, run 48244763761), unless the visual's commit of the new frame has been taken
+   by then; it mostly holds the rectangle for that commit, not always. The rectangle follows
+   `WM_NCCALCSIZE` by about 1.5 ms, so a commit issued here cannot land in the old rectangle
+   and is on its way when DWM first composes the new one. When it is issued depends on the
+   Windows build (run 48247728480, 96 size changes a way on each runner): from build 22000
+   (Windows 11, Server 2025) 8 ms before DWM's next composition, which took windows-2025 from
+   5 wrong to 0 and on a real screen (a Windows 11 VM) removed the old picture seen for about
+   27 ms at a left-half snap; below it (Server 2022, Windows 10) right after the `DwmFlush`,
+   where windows-2022 had 0 wrong and the 8 ms lead 9. Run 48230774346, states runs on both runners: back here after a
+   `DwmFlush`, 0 of 96 size changes wrong on windows-2022 and 5 of 96 on windows-2025; with
+   the `DwmFlush` and the visual back after `WM_SIZE`, 5 and 5 of 96; with neither, 5 and 19
+   of 192. Writing the frame after `WM_SIZE` instead made the commit late for nearly half of
+   all size changes (run 48211093663: 295 of 505). `WM_SIZE` then has nothing left to copy for
+   that frame, and the frames go back to the GPU on the next turn of the message loop.
+3. **Every frame of a drag, and a size with no frame ahead**, in `WM_SIZE`: drawn on the CPU
+   at the new size (ahead, in `WM_NCCALCSIZE`, for a drag step) and copied into the
+   redirection surface before the message returns. A drag's frames stay there until
+   `WM_EXITSIZEMOVE`, which puts the visual back with a frame of the size the drag ended at.
+   Outside a drag (restored from minimised, a size other than the one drawn ahead) the visual
+   comes back in `WM_SIZE` itself, with that frame written into the composition surface.
+   Either way both sides show the same picture at the same size.
+
+The visual sits above the window's own redirection surface (`CreateTargetForHwnd` with
+`topmost` FALSE puts it above the GDI content and below child windows), so at rest the
+redirection surface is covered and never seen. The probe gates the switches themselves: the
+frames composed around each handoff are judged by the bounds judge like every other frame
+(the handoff gate in the workflow).
+
+**What remains below build 22000 (accepted, owner decision 2026-12-11).** With the commit
+issued right after the `DwmFlush` (step 2), Server 2022 and Windows 10 still show about one
+wrong handoff to the visual in 200: 9 of 1898 over the four windows-2022 runs measured with the
+immediate commit (probe-10's control e0 1 of 416 handoffs; fork-419 1 of 494; fork-426 2 of
+494; run 48755318562 5 of 494, 19 states runs of 26 handoffs each). A run of 494 handoffs shows
+5 or more at that rate about one time in eleven, so the runs agree with one rate. The wrong
+frame is the old picture at the new size, presented in the first composition after the visual
+comes back. Holding the commit back on purpose makes it 25 to 40 times worse on windows-2022
+(probe-11: 47 of 805, 27 of 813 and 34 of 804 frames wrong for its three delays), and no
+measured change does better than the immediate commit. From build 22000 (windows-2025, the
+8 ms lead) the count stays 0. So the handoff gate reads the Windows build from the window's own
+log (`compose-rust: dcomp: ahead commit lead ... (build N)`, from `RtlGetVersion` on the runner)
+and, below 22000, allows at most 1 wrong frame at the handoffs and at most 1 wrong handoff in
+each states run, the 30 ms states runs included (`c/test/handoff-gate.sh`); from build 22000 it
+allows none. A run whose log names no build fails the gate. Such a frame is judged once, by the
+handoff gate: below 22000 the strip gate and the bounds gate leave out the frames the handoff
+gate names (`probe: HANDOFF frame ...`), which they would otherwise count again, and keep their
+limits for every other frame. From build 22000 nothing is left out.
+
+**When it cannot be had.** Where the composition device or its surface and visual cannot be set
+up (no `dcomp.dll`, no Direct3D 11 device, a session without DWM), `dxc_native_window_open`
+fails with 13 (`DXC_OPEN_COMP_FAILED`), leaves no window, and says why on standard error
+(`compose-rust: dcomp: error: ...`). There is no GDI window instead. The shared test checks this
+through a test seam (`dcomp_failure_fails_the_open`).
 
 ### The DirectComposition route
 
-The window is made with `WS_EX_NOREDIRECTIONBITMAP`, so it has no GDI surface. One
-DirectComposition visual on it shows a virtual surface, and every frame is written into a
-surface and committed. The frame, its size and the visual's clip reach DWM in that one commit,
-which a swapchain cannot do: a present reaches DWM on its own, a composition before or after
-the commit that sizes it (issue #223).
+The window shows its frames at rest through one DirectComposition visual on a virtual
+surface; every frame is written into a surface and committed. A swapchain cannot do that: a
+present reaches DWM on its own, a composition before or after the commit that sizes it
+(issue #223).
 
 - Two virtual surfaces take turns. A frame goes into the one the visual does not show, and the
   visual is given it in the commit that shows the frame.
 - The surfaces are written with a Direct3D 11 device of their own on the window's adapter. A
   CPU frame is one `UpdateSubresource`. A GPU frame reaches that device through the draw
-  texture, shared from Direct3D 12, and a shared fence, so nothing waits on the CPU. Written
-  with the D3D11On12 device instead, each write drained the Direct3D 12 queue first (42 ms a
-  drag step on WARP).
+  texture, shared from Direct3D 12, and a shared fence, so nothing waits on the CPU.
 - The swapchain made on this route is never shown. It is the handle the renderer passes back
   with each frame.
 
-A size change (maximise, restore, snap, Win and an arrow, a change of DPI, a step of an edge
-drag) has its frame drawn on the CPU in `WM_NCCALCSIZE`, before the window takes the new
-rectangle. For a size given in one step (not a drag, see "A step of a drag"): A commit reaches the screen with that rectangle or a composition after it, never
-reliably with it. A frame smaller than its window then leaves a margin inside the window's
-border for one composition, which shows nothing wrong; a frame larger than its window is cut
-by it. So the frames are committed in this order:
+### One path, no switches
 
-- A size that only grows: the new frame is committed in `WM_SIZE`, after the rectangle.
-- A size that only shrinks: the new frame is committed in `WM_NCCALCSIZE` and waited for until
-  DWM has taken it (`WaitForCommitCompletion`), before the window takes the smaller rectangle.
-- A size that grows one side and shrinks the other (a snap to a half, and back): one more frame
-  is drawn, of the size both rectangles hold (the smaller width and the smaller height), and
-  committed and waited for first; the new frame follows in `WM_SIZE`.
+The window has one drawing path; no environment variable chooses how it draws, commits or
+waits (fix/dcomp-one-path). Each switch that once did is deleted and its default is the path:
+every size change, drag steps included, painted into the window's redirection surface in
+`WM_SIZE`, and frames at rest on the DirectComposition visual, with the handoffs above (#319);
+two surfaces taking turns; the surfaces written with a native Direct3D 11 device (D3D11On12
+only where the native one cannot be made); nothing in the composition past the frame; frames
+drawn ahead in `WM_NCCALCSIZE` inside and outside a drag; the UI thread above normal during a
+drag and a high priority command queue, the GPU thread priority untouched. The window logs it
+once it opens (`compose-rust: dcomp: one path:`), and `c/test/one-path-check.sh` fails CI while
+a deleted name is in the window's C or the workflows, or the window reads a variable that is not
+one of the instruments below.
 
+Resize frames are always drawn on the CPU. A renderer no longer chooses: the size changes,
+drag steps included, are drawn by the application's draw callback with Skia's raster backend
+into the window's bitmap, and the GPU swapchain only draws frames at rest.
+`dxc_native_set_raster_resize` and Kotlin's `setRasterResize` are deleted, and so is the GPU way
+of drawing a size change (a renderer that never called it took that way, so it was a path an
+application could ship on). Why: probe-8 (run 48623975010) drew the same states with GPU resize
+frames, ungated, and DWM showed the old picture cut by the new rectangle in every phase (restore,
+left-half, back): windows-2025 7 of 47 and 18 of 58 composed frames faulty, windows-2022 11 of
+40 and 20 of 61, where the CPU frames gated in the same run had 0 of 247 and 1 of 247. What the
+CPU frames cost, the probe's draw callback on the runners' WARP device, frames drawn ahead of a
+size change (321 per runner, the 30 ms runs left out): windows-2025 median 0.89 ms, 95th
+percentile 2.10 ms, longest 16.30 ms; windows-2022 median 0.84 ms, 95th percentile 2.00 ms,
+longest 16.39 ms; all within one 16.7 ms refresh. The probe draws a test pattern, not an
+application, so an application's cost is its own scene on Skia raster.
 
-#### A step of a drag
+Deleted: `DXC_DCOMP_COMMIT`, `DXC_DCOMP_SHRINK_WAIT`, `DXC_DCOMP_DRAG`, `DXC_DCOMP_SURFACES`,
+`DXC_DCOMP_UPLOAD`, `DXC_DCOMP_BACKING`, `DXC_DCOMP_DRAG_RULE`, `DXC_DCOMP_DRAG_NO_TAKEN_WAIT`,
+`DXC_DCOMP_SYNC`, `DXC_DRAG_FLUSH`, `DXC_DRAG_PREDRAW`, `DXC_RESIZE_PREDRAW` and
+`DXC_RESIZE_PRIORITY`, and `DXC_D3D12_WARP` (the window takes a hardware adapter where one
+makes a device and WARP otherwise, and logs `compose-rust: d3d12: adapter: ...`), and before them `DXC_DCOMP`, `DXC_DCOMP_GROW`, `DXC_DCOMP_TRANSITIONS`,
+`DXC_RESIZE_SWAPCHAIN`, `DXC_RESIZE_HIDE_EARLY`, `DXC_SURFACE_RETURN` and `DXC_PREDRAW_FLUSH`. compose-rust's
+`DXC_RASTER_RESIZE` has nothing left to choose; it is dropped from compose-rust when it pins the
+release with this change.
 
-Every step of an edge drag reaches the screen the same way (`DXC_DCOMP_DRAG=sized`, the
-default), whichever edge moves and whether it grows or shrinks:
+Instruments that remain. They log, measure or drive the probe, and do not change how a frame
+reaches the screen:
 
-1. In `WM_NCCALCSIZE` the frame for the new size is drawn into the bitmap.
-2. DWM is waited for until it has taken the step before's commit
-   (`WaitForCommitCompletion`), so the surface about to be written is no longer on screen.
-3. The frame is written into that surface.
-4. One composition is waited for (`DwmFlush`), last, and the message returns: the window
-   takes its rectangle.
-5. `WM_SIZE` commits, a millisecond later.
-
-The composition is waited for after the write because a write can itself wait for one
-(`BeginDraw` does on WARP), which would put the rectangle and the commit at a random point of
-an interval. Nothing is committed before the rectangle. The rectangle (USER32) and the commit
-are still two changes to DWM, so they usually land in the same composition, not always: this
-lowers a rate and does not remove the split. Only a commit that carries the rectangle with the
-frame (the private synchronized commit, the #175 spike) removes it; until then the route stays
-opt-in.
-
-**The backing.** The tree's root holds a visual of one colour (an 8x8 surface scaled to 32768
-px) behind the frame's visual. Where a grown rectangle is composed before its frame, DWM shows
-that colour instead of the desktop behind the window. The colour is the frame's bottom-right
-pixel, filled again only when it changes. A split on a step that moves the top left still
-slides the picture: the backing hides see-through, not the slide. `DXC_DCOMP_BACKING=0` leaves
-it out.
-
-Until 2026-11-22 a step that shrank with the top left where it was was committed first and
-waited for (c2b384d9). That showed the smaller picture inside the larger window for a
-composition on every such step, a see-through strip the width of the step: 9 of the 11 faulty
-frames in run 44985517612 (11 of 226 judged, above the 2 % limit) followed such a step. The
-probe of the time judged the right edge only with a strip judge that reads a smaller picture
-with see-through beside it as a smaller window, so it could not see that fault. #278 judges
-the right and bottom edges and every corner against the window's border.
-
-`DXC_DCOMP_DRAG=order` gives the earlier order for every step, by size alone: on a drag of the
-left or top edge what should stay still on the right moved by the step on every step that
-shrank, and a step that grew showed the larger window see-through beyond the old picture when a
-composition fell between the rectangle and the commit (run 44971407875: 86 of 198 judged
-frames faulty on the left, top, corner and fast drags).
-
-This order's own numbers, with and without the backing, are in its CI run. The GDI route stays
-the default.
-
-### The GDI route
-
-The default. `DXC_DCOMP` unset or not `1`, a machine without a composition device, or a
-composition surface that cannot be
-put on the window (the window is then made again) gives the route the window had before: the
-GDI redirection surface, and the swapchain on a child window that covers the client area and
-passes every press to the window. During a size change the child is hidden, and each CPU frame
-is copied into the window with `BitBlt`. A size change outside a drag still shows the new size
-with the old picture now and then (issue #223); the probe below counts it.
-
-### Switches
-
-Read when a window opens. The defaults are what the probe runs below measured.
-
-| Variable | Values | What it does |
-|---|---|---|
-| `DXC_DCOMP` | `1` | The DirectComposition route. Anything else, or unset, is the GDI route. |
-| `DXC_DCOMP_SURFACES` | `1`, `2` (default), `3` | How many surfaces take turns. |
-| `DXC_DCOMP_UPLOAD` | `on12` | Write the surfaces with the D3D11On12 device. |
-| `DXC_DCOMP_COMMIT` | `order` (default), `ahead`, `wmsize` | The commit order above, every frame in `WM_NCCALCSIZE`, or every frame in `WM_SIZE`. |
-| `DXC_DCOMP_SHRINK_WAIT` | `commit` (default), `flush`, `none`, `hold` | What a frame shown before a smaller rectangle waits for: DWM taking the commit, that and one composition, nothing, or nothing with the window held at the last frame DWM took during a drag. |
-| `DXC_DCOMP_DRAG` | `sized` (default), `order` | A drag step's way to the screen: every step the same (wait, write, rectangle, commit), or the earlier order by size. |
-| `DXC_DCOMP_DRAG_NO_TAKEN_WAIT` | `1` | A drag step skips `WaitForCommitCompletion` before its write, for measuring one wait a step with `DXC_DCOMP_SURFACES=3`. |
-| `DXC_DCOMP_BACKING` | `0` | No backing behind the frame. |
-| `DXC_DCOMP_DRAG_RULE` | `1` | With `DXC_DCOMP_DRAG=order`: take the GDI route's wait before each drag step. |
-| `DXC_DRAG_FLUSH` | `0`, `1` | `0` leaves out the wait for a composition before a drag step (on the DirectComposition route's own order too); `1` takes it on every Windows build on the GDI route. |
-| `DXC_REPORT_LATENCY` | any | Each resize step and each drag print where their time went. The drag step lines also carry the window's left and top (`left= top=`), the edge dragged (`edge=`) and, on the DirectComposition route, whether the step's frame was `committed first` (before the rectangle) or `committed in WM_SIZE`. |
+| Variable | What it does |
+|---|---|
+| `DXC_REPORT_LATENCY` | Each resize step and each drag print where their time went. The drag step lines also carry the window's left and top (`left= top=`), the edge dragged (`edge=`) and whether the step's frame was `committed first` (before the rectangle) or `committed in WM_SIZE`. |
+| `DXC_RESIZE_TRACE`, `DXC_METRICS`, `DXC_FILE_DIALOG_TRACE` | Trace and memory lines. |
+| `DXC_REAL_DRAG`, `DXC_CAPTURE_CHECK`, `DXC_CAPTURE_PACE` | Read only by `dxc_native_debug_resize`, the probe's drag driver. |
 
 ### Measured
 
 CI run 44666182474 on the GitHub runners, which draw with WARP (software), by the resize probe
-(`c/test/win32_resize_probe.c`):
+(`c/test/win32_resize_probe.c`), from when both routes existed:
 
 | | windows-2022 DirectComposition | windows-2022 GDI | windows-2025 DirectComposition | windows-2025 GDI |
 |---|---|---|---|---|
@@ -225,8 +290,7 @@ CI run 44666182474 on the GitHub runners, which draw with WARP (software), by th
 On WARP the DirectComposition route trails the GDI route in a drag by about one composition: a
 drag step's `BeginDraw` waits for DWM's next composition (about 20 ms on the runners), and a
 shrinking step's commit wait for DWM to take it (about 45 to 53 ms). A GDI step waits on
-nothing of DWM's. How this looks on a real GPU is still to be measured, with the lag probe
-below.
+nothing of DWM's. That lag is the cost of DirectComposition being the only route.
 
 ## Native views
 
@@ -241,18 +305,15 @@ region on the container, which also sends a click in a hole to the scene. Positi
 pixels; a change of DPI needs nothing here, the caller lays out again and sends the new frames.
 
 What is asked for during a frame is given to the windows after that frame is presented
-(`dxc_native_frame_end`), copied (`dxc_raster_copy`, during a size change) or committed (the
-DirectComposition route), and otherwise at the end of the next pump.
+(`dxc_native_frame_end`) or committed (`dxc_raster_copy`, during a size change), and otherwise
+at the end of the next pump.
 
-- GDI route: the swapchain's child window is given `WS_CLIPSIBLINGS` with the first slot, so it
-  is cut around the containers above it. While a size changes it is hidden and the frame is
-  copied into the window with GDI, cut around the slots (`dxc_nv_exclude`), which draw into
-  the same GDI surface. The slots are never hidden with it.
-- DirectComposition route: the visual's target is made below the window's child windows
-  (`CreateTargetForHwnd` with topmost false), so DWM composes the slots above the frame. The
-  window has no GDI surface, so a container is a layered child window (Windows 8 and later, as
-  the application's manifest declares) for a view that draws with GDI; where one cannot be
-  made the window says so on standard error.
+The visual's target is made below the window's child windows (`CreateTargetForHwnd` with
+topmost false), so DWM composes the slots above the frame. During a size change the frame is
+copied into the window's redirection surface cut around the shown slots. A container is a
+layered child window (Windows 8 and later, as the application's manifest
+declares) for a view that draws with GDI; where one cannot be made the window says so on
+standard error.
 
 Focus is read from the system at the end of every pump (`GetFocus`) and reported as
 `NATIVE_VIEW_FOCUS_IN` and `_OUT`. A press in the scene gives the keyboard back to it;
@@ -260,7 +321,7 @@ deactivated, the window reports the slot's loss, and activated again gives the s
 keyboard back and reports it. Over a slot the window sets no cursor and the scene hears
 `POINTER_EXIT`, then `POINTER_ENTER` when the pointer comes back. A view leaves hidden, under the
 message-only window, for the application to destroy; the window takes every view out this way
-when it closes. The shared test runs it on a real window on both routes
+when it closes. The shared test runs it on a real window
 (`fr81_native_views_in_a_real_window`).
 
 ## File dialogs
@@ -319,15 +380,17 @@ reads it as it reads the keyboard. `TrackPopupMenuEx` runs the menu's own loop u
 closes, which dispatches this window's messages but not the application's frame loop: the
 window shows its last frame while the menu is up, as under any Windows menu.
 
+A masked (password) field is described with `DXC_EDIT_MENU_MASKED` (`EditMenuState(masked =
+true)`): Cut and Copy are then shown greyed whatever is selected, so the field need not hide its
+selection to keep its text off the clipboard (#416, `docs/masked-text-field.md`).
+
 ## The live resize
 
 While the reader drags an edge, Windows runs its own loop inside the message that began the
 drag. The window draws the frame for each new size itself, on the CPU: the application's draw
 callback renders it with Skia's raster backend into a DIB (`dxc_native_raster_begin`), in
-`WM_NCCALCSIZE` before the window takes the size. On the DirectComposition route the frame is
-written into a surface and committed in the order above. On the GDI route it is copied into
-the window with `BitBlt` in `WM_SIZE` and the window is validated, with the swapchain's child
-hidden. Each step prints one
+`WM_NCCALCSIZE` before the window takes the size. The frame is written into a surface and
+committed in the order above. Each step prints one
 `resize-proof step WxH presents=N child_visible=0 blit=1 validated=1` line to standard error,
 and each drag prints how many steps were drawn ahead. `DXC_METRICS` adds the memory lines
 (`memory-breakdown ...`), and `DXC_CAPTURE_CHECK` compares what DWM composed, read back
@@ -368,8 +431,8 @@ same modes on a real machine.
 
 ## Measuring on a real GPU
 
-`c/test/run-lag-probe.ps1` measures the drag lag and the faulty frames of both routes on the
-machine it runs on, and then runs the judged drags above on both routes. CI runs it in its
+`c/test/run-lag-probe.ps1` measures the drag lag and the faulty frames on the machine it runs
+on, and then runs the judged drags above. CI runs it in its
 short form, so it keeps working.
 
 Without a compiler, use the prebuilt probe: the workflow's windows-2022 job uploads the
@@ -391,7 +454,7 @@ To build it yourself:
 
 4. Leave the mouse and keyboard alone for about six minutes. The script builds the window
    and the probe, then moves a window and the pointer on screen: three kinds of drag, three
-   times each, on each route, then the four judged drags, three times each, on each route.
+   times each, then the four judged drags, three times each.
 5. Send back `extended\window\windows-shared\out\lag-probe\lag-probe-summary.txt`. It has
    the GPU, the Windows build and one row a run: route, faulty frames, lag median, p95 and max,
    the longest hold, and the window's memory at rest. A second table has one row a judged
@@ -409,13 +472,14 @@ To build it yourself:
 dialog started, cancelled and answered on a real window, a UI Automation reader acting on a
 real window, and that every declared symbol resolves), checks that the header and the C export the same functions,
 and builds and tests the Kotlin/Native klib. On windows-2022 and windows-2025 it runs the
-resize probe on both routes. The DirectComposition route fails the job above 2 % faulty frames
-in 247 maximise, restore and snap changes, and on any faulty frame in a drag drawn ahead. The
-GDI route is printed beside it for comparison. The judged drags run three times a mode on both
-routes: the GDI route, the default, fails the job above 2 % of its judged frames shifted,
-see-through or of another size, and on windows-2025 when the judges are not available or
-judged nothing. The DirectComposition route's judged drags are gated the same way, in its own
-order of a drag step; its earlier orders are printed beside it. The first run with the judges (44920692034, windows-2025, WARP) counted 1 faulty
+resize probe. It checks that the window opens on DirectComposition with `DXC_DCOMP` unset, 0
+or 1, and that no source reads `DXC_DCOMP`. The job fails above 2 % faulty frames in the
+maximise, restore and snap changes, on the bounds judge's limits for them, and on any faulty
+frame in a drag drawn ahead. The judged drags run three times a mode and fail the job above 2 %
+of their judged frames shifted, see-through or of another size, on a drag that ends more than
+2 px from the pointer, and on windows-2025 when the judges are not available or judged nothing
+(the gates the GDI route had before it was removed); the route's earlier orders are printed
+beside it. The first run with the judges (44920692034, windows-2025, WARP) counted 1 faulty
 frame of 163 on the GDI route (the window grown by its left edge and the copy not yet in it,
 109 px see-through) and 79 of 201 on the DirectComposition route (shifted by up to 382 px,
 see-through up to 666 px).

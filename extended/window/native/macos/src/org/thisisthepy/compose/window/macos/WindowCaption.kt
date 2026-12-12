@@ -24,6 +24,13 @@ data class WindowCaption(
     val insetTop: Dp = 0.dp,
     /** The radius the system gave the window's corners, or zero where it does not say. */
     val cornerRadius: Dp = 0.dp,
+    /**
+     * How tall the plain title bar is on this release: the bar of a titled window with no
+     * toolbar, as AppKit frames it (`NSWindow.frameRectForContentRect:styleMask:` with only
+     * the titled style, minus the content). Null where there is no strip. See the common
+     * `WindowCaption.plainHeight`.
+     */
+    val plainHeight: Dp? = null,
 ) {
     companion object {
         /** No strip to avoid. */

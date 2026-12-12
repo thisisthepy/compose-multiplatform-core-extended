@@ -129,6 +129,11 @@ internal class FakePlatform : WindowPlatform {
     override fun endComposition() {
         endedCompositions++
     }
+    /** Every [WindowPlatform.setMaskedTextInput] the scene made, in order. */
+    val maskedInput = ArrayList<Boolean>()
+    override fun setMaskedTextInput(masked: Boolean) {
+        maskedInput += masked
+    }
     /** Whether this platform's menus are the system's ([WindowPlatform.systemContextMenu]). */
     var systemMenu = false
     override val systemContextMenu: Boolean get() = systemMenu

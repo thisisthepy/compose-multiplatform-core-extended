@@ -3,7 +3,17 @@
 `compose/` 아래의 upstream 변경 기록은 upstream 의 것입니다. 이 문서는 이 포크가 더한 모듈의 변경을 적습니다.
 영어판은 [CHANGELOG.md](CHANGELOG.md) 입니다.
 
-## 출시 전
+## 미출시
+
+### 창 모듈 (`org.thisisthepy.compose.window`)
+
+- **기능.** 가려진(비밀번호) 텍스트 필드를 그렇게 다룹니다 (#416, 접근성은 #392). 필드의 입력 세션이
+  시작될 때 장면이 `ImeOptions.keyboardType`(Password 또는 NumberPassword)을 읽어 새
+  `WindowPlatform.setMaskedTextInput(true)` 를, 끝나면 `false` 를 부릅니다. macOS 창(Kotlin/Native 와
+  GraalVM)은 그동안 `EnableSecureEventInput` 을 켜고 입력기를 끕니다(ASCII 입력 소스만, 조합 없음).
+  GraalVM 창의 편집 > 잘라내기와 복사하기는 비활성화됩니다. Windows 편집 메뉴는
+  `DXC_EDIT_MENU_MASKED`(`EditMenuState(masked = true)`)를 받아 잘라내기와 복사하기를 회색으로
+  둡니다. `window/docs/masked-text-field.md` 참고.
 
 ### 디자인 시스템 (`org.thisisthepy.compose.designsystem`)
 

@@ -126,6 +126,12 @@ internal data class MaskCut(
  * view [scene] and above every slot attached before it. The window reports its first responder
  * and key changes here, and its scene view asks [covers] before it takes a pointer move, a
  * cursor update or a drag, so inside a slot's visible region they are the native view's.
+ *
+ * A frame or visible region set for an id that is not attached yet is kept, and the slot takes
+ * it when [attach] adds it. The scene places a view when it lays out, which can be before the
+ * caller attaches it, for instance in the first frame [MacosWindow.setContent] draws; a scene
+ * standing still does not lay out again, so a placing that was dropped would leave the view
+ * unplaced. [detach] forgets what the slot had.
  */
 class MacosNativeViews internal constructor(
     private val owner: MacosWindow,
@@ -133,6 +139,9 @@ class MacosNativeViews internal constructor(
     private val scene: NSView,
 ) : NativeViews {
     private val slots = LinkedHashMap<Int, NativeViewSlot>()
+
+    /** Frames and regions set for ids not attached yet, which [attach] gives their slot. */
+    private val early = HashMap<Int, NativeViewRegion>()
     private val focus = NativeViewFocus(key = owner.window.keyWindow)
 
     /** The slots in the order they were attached, bottom first. */
@@ -167,18 +176,24 @@ class MacosNativeViews internal constructor(
         container.addSubview(view)
         backdrop.addSubview(container)
         slots[id] = slot
+        early.remove(id)?.let {
+            slot.region = it
+            place(slot)
+        }
         return true
     }
 
     override fun setFrame(id: Int, x: Int, y: Int, width: Int, height: Int) {
-        val slot = slots[id] ?: return
-        slot.region = slot.region.copy(frame = PixelRect(x, y, maxOf(0, width), maxOf(0, height)))
+        val frame = PixelRect(x, y, maxOf(0, width), maxOf(0, height))
+        val slot = slots[id] ?: return keep(id) { it.copy(frame = frame) }
+        slot.region = slot.region.copy(frame = frame)
         place(slot)
     }
 
     override fun setVisibleRegion(id: Int, clip: PixelRect?, holes: List<PixelRoundRect>) {
-        val slot = slots[id] ?: return
-        slot.region = slot.region.copy(clip = clip, holes = holes.filter { !it.rect.isEmpty })
+        val shown = holes.filter { !it.rect.isEmpty }
+        val slot = slots[id] ?: return keep(id) { it.copy(clip = clip, holes = shown) }
+        slot.region = slot.region.copy(clip = clip, holes = shown)
         place(slot)
     }
 
@@ -191,13 +206,19 @@ class MacosNativeViews internal constructor(
         clip: PixelRect?,
         holes: List<PixelRoundRect>,
     ) {
-        val slot = slots[id] ?: return
-        slot.region = NativeViewRegion(
+        val region = NativeViewRegion(
             PixelRect(x, y, maxOf(0, width), maxOf(0, height)),
             clip,
             holes.filter { !it.rect.isEmpty },
         )
+        val slot = slots[id] ?: return keep(id) { region }
+        slot.region = region
         place(slot)
+    }
+
+    /** Keeps what a placing of [id], not attached yet, makes of its region for [attach]. */
+    private fun keep(id: Int, change: (NativeViewRegion) -> NativeViewRegion) {
+        early[id] = change(early[id] ?: NativeViewRegion(PixelRect(0, 0, 0, 0)))
     }
 
     override fun setVisible(id: Int, visible: Boolean) {

@@ -24,18 +24,6 @@ struct dxc_dcomp {
     IDCompositionDesktopDevice *device;
     IDCompositionTarget *target;
     IDCompositionVisual2 *visual;
-    // The backing (DXC_DCOMP_BACKING, on unless 0): the target's root holds a visual filled
-    // with one colour, scaled far past any window, behind the frame's visual, so wherever the
-    // window's rectangle reaches past the frame on screen (a grown rectangle composed before
-    // the commit with its larger frame) DWM shows that colour instead of the desktop behind the
-    // window. Nothing here is resized during a drag: the surface is 8x8 and the visual's scale
-    // never changes. root and backing are NULL when it is off or could not be made.
-    IDCompositionVisual2 *root;
-    IDCompositionVisual2 *backing;
-    IDCompositionSurface *backing_surface;
-    // The colour it holds, BGRA as the frame's bitmap, and the colour last asked for.
-    uint32_t backing_bgra;
-    uint32_t backing_asked;
     IDCompositionSurfaceFactory *factory;
     // A ring of surfaces, each frame written into one the visual does not show, and the visual
     // given it in the commit that shows the frame. BeginDraw on the surface the last commit
@@ -61,14 +49,9 @@ struct dxc_dcomp {
     // The size the visual is clipped to, as last given to it.
     int32_t clip_width;
     int32_t clip_height;
-    // On Windows 11, the device is the desktop device of an interop compositor
-    // (make_synchronized_device), and partner6 is its IDCompositionDesktopDevicePartner6, whose
-    // SynchronizedCommit carries a window's resize token: DWM then holds the window's new
-    // rectangle until the commit with the frame of that size, so the two reach the screen in one
-    // composition. NULL where that device could not be made: the device is then
-    // DCompositionCreateDevice2's and commits are plain. why_plain says why.
-    IUnknown *partner6;
-    const char *why_plain;
+    // 1 while the visual is taken off the window (dxc_dcomp_set_shown), so the window shows its
+    // redirection surface; a tree made again keeps it off.
+    int off;
 };
 
 namespace {
@@ -99,10 +82,6 @@ template <typename T> void release(T *&object) {
 }
 
 void release_tree(dxc_dcomp *comp) {
-    release(comp->backing);
-    release(comp->backing_surface);
-    release(comp->root);
-    comp->backing_bgra = 0;
     release(comp->visual);
     release(comp->target);
     for (int index = 0; index < DXC_DCOMP_MAX_SURFACES; index++) {
@@ -113,144 +92,10 @@ void release_tree(dxc_dcomp *comp) {
 
 void release_device(dxc_dcomp *comp) {
     release_tree(comp);
-    release(comp->partner6);
     release(comp->device);
 }
 
-// The interop compositor (fork #175's spike, compose-rust #364/#365; raddebugger#1033 for a
-// plain Win32 window). All of it is private or WinRT: looked up at run time, interfaces by IID
-// and the one private method by vtable slot, so a machine without any piece answers "plain".
-const GUID iid_factory_partner = {0x22118adf, 0x23f1, 0x4801, {0xbc, 0xfa, 0x66, 0xcb, 0xf4, 0x8c, 0xc5, 0x1b}};
-const GUID iid_compositor = {0xb403ca50, 0x7f8c, 0x4e83, {0x98, 0x5f, 0xcc, 0x45, 0x06, 0x00, 0x36, 0xd8}};
-const GUID iid_device_partner6 = {0xe01eb649, 0x787e, 0x4560, {0xb3, 0x98, 0x0d, 0xe7, 0xa2, 0x06, 0x5d, 0x8b}};
-// Slots 0-2 IUnknown, 3-5 IInspectable: IInteropCompositorFactoryPartner::CreateInteropCompositor.
-const int slot_create_interop_compositor = 6;
-// IDCompositionDesktopDevicePartner6::SynchronizedCommit(HANDLE), as the spike calls it.
-const int slot_synchronized_commit = 69;
-// Windows 11's first build. Windows 10 and Server 2022 (20348) take the plain device.
-const DWORD synchronized_min_build = 22000;
-
-typedef HRESULT(STDMETHODCALLTYPE *create_interop_compositor_fn)(void *self, void *device, void *callback,
-                                                                 const GUID *iid, void **out);
-typedef HRESULT(STDMETHODCALLTYPE *synchronized_commit_fn)(void *self, HANDLE token);
-typedef HRESULT(WINAPI *ro_initialize_fn)(int type);
-typedef HRESULT(WINAPI *ro_get_activation_factory_fn)(void *class_id, const GUID *iid, void **factory);
-typedef HRESULT(WINAPI *windows_create_string_fn)(const WCHAR *text, UINT32 length, void **string);
-typedef HRESULT(WINAPI *windows_delete_string_fn)(void *string);
-struct dispatcher_queue_options {
-    DWORD size;
-    int thread_type;
-    int apartment_type;
-};
-typedef HRESULT(WINAPI *create_dispatcher_queue_fn)(dispatcher_queue_options options, void **controller);
-
-void *vtable_slot(void *object, int slot) { return (*static_cast<void ***>(object))[slot]; }
-
-DWORD os_build() {
-    typedef LONG(WINAPI * rtl_get_version_fn)(OSVERSIONINFOW *);
-    OSVERSIONINFOW version = {};
-    version.dwOSVersionInfoSize = sizeof version;
-    rtl_get_version_fn get =
-        reinterpret_cast<rtl_get_version_fn>(reinterpret_cast<void *>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlGetVersion")));
-    return get != nullptr && get(&version) == 0 ? version.dwBuildNumber : 0;
-}
-
-// The device of an interop compositor, with its Partner6. False, with why_plain set, where any
-// piece is missing or refuses; nothing is left behind then.
-bool make_synchronized_device(dxc_dcomp *comp) {
-    const char *asked = getenv("DXC_DCOMP_SYNC");
-    if (asked != nullptr && strcmp(asked, "0") == 0) {
-        comp->why_plain = "DXC_DCOMP_SYNC=0";
-        return false;
-    }
-    if (os_build() < synchronized_min_build) {
-        comp->why_plain = "this Windows is older than Windows 11 (build 22000)";
-        return false;
-    }
-    HMODULE combase = LoadLibraryW(L"combase.dll");
-    HMODULE messaging = LoadLibraryW(L"CoreMessaging.dll");
-    ro_initialize_fn ro_initialize =
-        combase ? reinterpret_cast<ro_initialize_fn>(reinterpret_cast<void *>(GetProcAddress(combase, "RoInitialize"))) : nullptr;
-    ro_get_activation_factory_fn get_factory =
-        combase ? reinterpret_cast<ro_get_activation_factory_fn>(
-                      reinterpret_cast<void *>(GetProcAddress(combase, "RoGetActivationFactory")))
-                : nullptr;
-    windows_create_string_fn create_string =
-        combase ? reinterpret_cast<windows_create_string_fn>(
-                      reinterpret_cast<void *>(GetProcAddress(combase, "WindowsCreateString")))
-                : nullptr;
-    windows_delete_string_fn delete_string =
-        combase ? reinterpret_cast<windows_delete_string_fn>(
-                      reinterpret_cast<void *>(GetProcAddress(combase, "WindowsDeleteString")))
-                : nullptr;
-    create_dispatcher_queue_fn create_queue =
-        messaging ? reinterpret_cast<create_dispatcher_queue_fn>(
-                        reinterpret_cast<void *>(GetProcAddress(messaging, "CreateDispatcherQueueController")))
-                  : nullptr;
-    if (!ro_initialize || !get_factory || !create_string || !delete_string || !create_queue) {
-        comp->why_plain = "combase or CoreMessaging lacks a function it needs";
-        return false;
-    }
-    // RO_INIT_SINGLETHREADED; S_FALSE or RPC_E_CHANGED_MODE: already initialized on this thread.
-    HRESULT initialized = ro_initialize(0);
-    if (FAILED(initialized) && initialized != RPC_E_CHANGED_MODE) {
-        comp->why_plain = "RoInitialize failed";
-        return false;
-    }
-    // A dispatcher queue on this thread (DQTYPE_THREAD_CURRENT, DQTAT_COM_STA), as the compositor
-    // needs one; kept for the life of the process, as the spike does.
-    static void *queue;
-    if (queue == nullptr) {
-        dispatcher_queue_options options = {sizeof(dispatcher_queue_options), 2, 2};
-        if (FAILED(create_queue(options, &queue))) {
-            comp->why_plain = "CreateDispatcherQueueController failed";
-            return false;
-        }
-    }
-    static const WCHAR class_name[] = L"Windows.UI.Composition.Compositor";
-    void *name = nullptr;
-    if (FAILED(create_string(class_name, static_cast<UINT32>(sizeof class_name / sizeof(WCHAR) - 1), &name))) {
-        comp->why_plain = "WindowsCreateString failed";
-        return false;
-    }
-    void *factory = nullptr;
-    HRESULT got = get_factory(name, &iid_factory_partner, &factory);
-    delete_string(name);
-    if (FAILED(got) || factory == nullptr) {
-        comp->why_plain = "the interop compositor factory is missing";
-        return false;
-    }
-    void *compositor = nullptr;
-    HRESULT made = reinterpret_cast<create_interop_compositor_fn>(vtable_slot(factory, slot_create_interop_compositor))(
-        factory, nullptr, nullptr, &iid_compositor, &compositor);
-    static_cast<IUnknown *>(factory)->Release();
-    if (FAILED(made) || compositor == nullptr) {
-        comp->why_plain = "CreateInteropCompositor failed";
-        return false;
-    }
-    IDCompositionDesktopDevice *device = nullptr;
-    IUnknown *partner6 = nullptr;
-    HRESULT desktop = static_cast<IUnknown *>(compositor)->QueryInterface(__uuidof(IDCompositionDesktopDevice),
-                                                                          reinterpret_cast<void **>(&device));
-    HRESULT partner = static_cast<IUnknown *>(compositor)->QueryInterface(iid_device_partner6,
-                                                                          reinterpret_cast<void **>(&partner6));
-    static_cast<IUnknown *>(compositor)->Release();
-    if (FAILED(desktop) || FAILED(partner) || device == nullptr || partner6 == nullptr) {
-        release(device);
-        release(partner6);
-        comp->why_plain = FAILED(desktop) ? "the interop compositor is no IDCompositionDesktopDevice"
-                                          : "the interop compositor has no IDCompositionDesktopDevicePartner6";
-        return false;
-    }
-    comp->device = device;
-    comp->partner6 = partner6;
-    return true;
-}
-
 bool make_device(dxc_dcomp *comp) {
-    if (make_synchronized_device(comp)) {
-        return true;
-    }
     create_device2_fn create = create_device2();
     if (create == nullptr) {
         return false;
@@ -278,91 +123,6 @@ HRESULT apply_clip(dxc_dcomp *comp) {
         comp->clip_height = comp->height;
     }
     return clipped;
-}
-
-// Fills the backing's 8x8 surface with [bgra]. Zero on success.
-HRESULT fill_backing(dxc_dcomp *comp, uint32_t bgra) {
-    if (comp->backing_surface == nullptr || comp->render_device == nullptr) {
-        return E_POINTER;
-    }
-    ID3D11Device *device = nullptr;
-    HRESULT found = comp->render_device->QueryInterface(__uuidof(ID3D11Device), reinterpret_cast<void **>(&device));
-    if (FAILED(found) || device == nullptr) {
-        return FAILED(found) ? found : E_POINTER;
-    }
-    ID3D11DeviceContext *context = nullptr;
-    device->GetImmediateContext(&context);
-    device->Release();
-    if (context == nullptr) {
-        return E_POINTER;
-    }
-    ID3D11Texture2D *texture = nullptr;
-    POINT offset = {0, 0};
-    HRESULT began = comp->backing_surface->BeginDraw(nullptr, __uuidof(ID3D11Texture2D),
-                                                     reinterpret_cast<void **>(&texture), &offset);
-    if (SUCCEEDED(began) && texture != nullptr) {
-        uint32_t pixels[8 * 8];
-        for (int index = 0; index < 8 * 8; index++) {
-            pixels[index] = bgra | 0xFF000000u;
-        }
-        D3D11_BOX box = {static_cast<UINT>(offset.x), static_cast<UINT>(offset.y), 0, static_cast<UINT>(offset.x + 8),
-                         static_cast<UINT>(offset.y + 8), 1};
-        context->UpdateSubresource(texture, 0, &box, pixels, 8 * 4, 0);
-        context->Flush();
-        texture->Release();
-        began = comp->backing_surface->EndDraw();
-    }
-    context->Release();
-    if (SUCCEEDED(began)) {
-        comp->backing_bgra = bgra | 0xFF000000u;
-    }
-    return began;
-}
-
-// The backing under the frame's visual (see dxc_dcomp::root): a root visual holding the backing,
-// scaled 8x8 to 32768 px square from the client area's top left, and the frame's visual in front
-// of it. On any failure the backing is left out and the frame's visual is the root, as before.
-// The answers are logged once a tree.
-HRESULT build_backing(dxc_dcomp *comp) {
-    const char *asked = getenv("DXC_DCOMP_BACKING");
-    if (asked != nullptr && strcmp(asked, "0") == 0) {
-        fprintf(stderr, "compose-rust: dcomp: no backing under the frame (DXC_DCOMP_BACKING=0)\n");
-        return S_FALSE;
-    }
-    HRESULT root = comp->device->CreateVisual(&comp->root);
-    HRESULT backing = SUCCEEDED(root) ? comp->device->CreateVisual(&comp->backing) : E_ABORT;
-    HRESULT surface = SUCCEEDED(backing) ? comp->factory->CreateSurface(8, 8, DXGI_FORMAT_B8G8R8A8_UNORM,
-                                                                        DXGI_ALPHA_MODE_IGNORE, &comp->backing_surface)
-                                         : E_ABORT;
-    HRESULT filled = SUCCEEDED(surface) ? fill_backing(comp, comp->backing_asked) : E_ABORT;
-    HRESULT content = SUCCEEDED(filled) ? comp->backing->SetContent(comp->backing_surface) : E_ABORT;
-    D2D_MATRIX_3X2_F scale = {};
-    scale._11 = 4096.0f;
-    scale._22 = 4096.0f;
-    HRESULT scaled = SUCCEEDED(content) ? comp->backing->SetTransform(scale) : E_ABORT;
-    if (SUCCEEDED(scaled)) {
-        // One colour scaled: no blending between texels or at the edge.
-        comp->backing->SetBitmapInterpolationMode(DCOMPOSITION_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
-        comp->backing->SetBorderMode(DCOMPOSITION_BORDER_MODE_HARD);
-    }
-    HRESULT under = SUCCEEDED(scaled) ? comp->root->AddVisual(comp->backing, FALSE, nullptr) : E_ABORT;
-    // In front of the backing (insertAbove TRUE, relative to the backing).
-    HRESULT over = SUCCEEDED(under) ? comp->root->AddVisual(comp->visual, TRUE, comp->backing) : E_ABORT;
-    fprintf(stderr,
-            "compose-rust: dcomp: backing under the frame 0x%08x: CreateVisual 0x%08lx 0x%08lx CreateSurface 0x%08lx "
-            "fill 0x%08lx SetContent 0x%08lx SetTransform 0x%08lx AddVisual 0x%08lx 0x%08lx\n",
-            static_cast<unsigned>(comp->backing_bgra), static_cast<unsigned long>(root),
-            static_cast<unsigned long>(backing), static_cast<unsigned long>(surface),
-            static_cast<unsigned long>(filled), static_cast<unsigned long>(content),
-            static_cast<unsigned long>(scaled), static_cast<unsigned long>(under), static_cast<unsigned long>(over));
-    if (FAILED(over)) {
-        if (comp->root != nullptr && SUCCEEDED(under)) comp->root->RemoveAllVisuals();
-        release(comp->backing);
-        release(comp->backing_surface);
-        release(comp->root);
-        return over;
-    }
-    return S_OK;
 }
 
 // The surface factory, the surface, the target, the visual, its content and its clip, on the
@@ -394,9 +154,7 @@ bool build_tree(dxc_dcomp *comp) {
     HRESULT visual = SUCCEEDED(target) ? comp->device->CreateVisual(&comp->visual) : E_ABORT;
     HRESULT content = SUCCEEDED(visual) ? comp->visual->SetContent(comp->surfaces[0]) : E_ABORT;
     HRESULT clipped = SUCCEEDED(content) ? apply_clip(comp) : E_ABORT;
-    if (SUCCEEDED(clipped)) build_backing(comp);
-    HRESULT root = SUCCEEDED(clipped) ? comp->target->SetRoot(comp->root != nullptr ? comp->root : comp->visual)
-                                      : E_ABORT;
+    HRESULT root = SUCCEEDED(clipped) ? comp->target->SetRoot(comp->off ? nullptr : comp->visual) : E_ABORT;
     fprintf(stderr,
             "compose-rust: dcomp: tree for window %p: CreateSurfaceFactory 0x%08lx CreateVirtualSurface 0x%08lx "
             "(%d of %dx%d) CreateTargetForHwnd 0x%08lx CreateVisual 0x%08lx SetContent 0x%08lx SetClip 0x%08lx "
@@ -442,8 +200,6 @@ extern "C" int dxc_dcomp_attach(dxc_dcomp *comp, HWND window, IUnknown *d3d11_de
     comp->room_width = width;
     comp->room_height = height;
     comp->count = surfaces < 1 ? 1 : surfaces > DXC_DCOMP_MAX_SURFACES ? DXC_DCOMP_MAX_SURFACES : surfaces;
-    // Dark grey until the first frame says what colour its edge is (dxc_dcomp_set_backing).
-    if (comp->backing_asked == 0) comp->backing_asked = 0xFF202020u;
     if (!build_tree(comp)) {
         return 2;
     }
@@ -527,26 +283,6 @@ extern "C" int dxc_dcomp_end_draw(dxc_dcomp *comp, void *texture) {
     return 0;
 }
 
-extern "C" const char *dxc_dcomp_synchronized(dxc_dcomp *comp) {
-    if (comp == nullptr) return "there is no composition device";
-    return comp->partner6 != nullptr ? nullptr : (comp->why_plain != nullptr ? comp->why_plain : "the device is plain");
-}
-
-extern "C" int dxc_dcomp_commit_synchronized(dxc_dcomp *comp, HANDLE token) {
-    if (comp == nullptr || comp->partner6 == nullptr || comp->visual == nullptr) {
-        return dxc_dcomp_commit(comp);
-    }
-    HRESULT committed =
-        reinterpret_cast<synchronized_commit_fn>(vtable_slot(comp->partner6, slot_synchronized_commit))(comp->partner6, token);
-    if (SUCCEEDED(committed)) {
-        comp->shown = comp->next;
-        return 0;
-    }
-    fprintf(stderr, "compose-rust: dcomp: SynchronizedCommit failed with 0x%08lx, committing plainly\n",
-            static_cast<unsigned long>(committed));
-    return dxc_dcomp_commit(comp);
-}
-
 extern "C" int dxc_dcomp_commit(dxc_dcomp *comp) {
     if (comp == nullptr) {
         return -1;
@@ -575,23 +311,15 @@ extern "C" int dxc_dcomp_commit(dxc_dcomp *comp) {
     return 1;
 }
 
-extern "C" int dxc_dcomp_set_backing(dxc_dcomp *comp, uint32_t bgra) {
-    if (comp == nullptr) {
-        return 1;
+extern "C" int dxc_dcomp_set_shown(dxc_dcomp *comp, int shown) {
+    if (comp == nullptr || comp->target == nullptr) return -1;
+    HRESULT hr = comp->target->SetRoot(shown ? comp->visual : nullptr);
+    if (FAILED(hr)) {
+        fprintf(stderr, "compose-rust: dcomp: error: SetRoot(%s) failed 0x%08lx\n", shown ? "visual" : "none",
+                static_cast<unsigned long>(hr));
+        return -1;
     }
-    comp->backing_asked = bgra | 0xFF000000u;
-    if (comp->backing_surface == nullptr) {
-        return 1;
-    }
-    if (comp->backing_bgra == comp->backing_asked) {
-        return 0;
-    }
-    HRESULT filled = fill_backing(comp, comp->backing_asked);
-    if (FAILED(filled)) {
-        fprintf(stderr, "compose-rust: dcomp: filling the backing failed with 0x%08lx\n",
-                static_cast<unsigned long>(filled));
-        return 2;
-    }
+    comp->off = shown ? 0 : 1;
     return 0;
 }
 
