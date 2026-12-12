@@ -331,11 +331,11 @@ preseed_amper_jdk() {
   mkdir -p "$download_cache"
   if [ -n "${jdk_url:-}" ] && [ ! -s "$download_cache/$jdk_pkg" ]; then
     echo "Pre-fetching $jdk_pkg with curl to avoid Ktor line length limit on GitHub CSP..."
-    curl -fsSL -o "$download_cache/$jdk_pkg.tmp" "$jdk_url" && mv "$download_cache/$jdk_pkg.tmp" "$download_cache/$jdk_pkg" || rm -f "$download_cache/$jdk_pkg.tmp"
+    curl -fsSL --retry 5 --retry-delay 60 --retry-all-errors -o "$download_cache/$jdk_pkg.tmp" "$jdk_url" && mv "$download_cache/$jdk_pkg.tmp" "$download_cache/$jdk_pkg" || rm -f "$download_cache/$jdk_pkg.tmp"
   fi
   if [ -n "${konan_url:-}" ] && [ ! -s "$download_cache/$konan_pkg" ]; then
     echo "Pre-fetching $konan_pkg with curl..."
-    curl -fsSL -o "$download_cache/$konan_pkg.tmp" "$konan_url" && mv "$download_cache/$konan_pkg.tmp" "$download_cache/$konan_pkg" || rm -f "$download_cache/$konan_pkg.tmp"
+    curl -fsSL --retry 5 --retry-delay 60 --retry-all-errors -o "$download_cache/$konan_pkg.tmp" "$konan_url" && mv "$download_cache/$konan_pkg.tmp" "$download_cache/$konan_pkg" || rm -f "$download_cache/$konan_pkg.tmp"
   fi
 }
 preseed_amper_jdk || true
