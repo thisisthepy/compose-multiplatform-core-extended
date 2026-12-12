@@ -54,6 +54,7 @@ Note: Since this a fork, new instruction files might get merged from the upstrea
 
 ### Git
 - Do not create git commits unless explicitly requested.
+- Outside repositories need the owner's approval. No issue, comment, pull request or fork on a repository outside the DarkPyonix, thisisthepy and LogitAI organizations (for example DioxusLabs/blitz) without the owner's explicit approval, asked through the leader first. An upstream bug stays as our own issue, patch and SPEC note until the owner approves posting (owner, 2026-12-12).
 
 ### Gradle
 - Running Gradle tasks:
