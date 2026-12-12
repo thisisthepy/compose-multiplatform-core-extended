@@ -7,6 +7,11 @@
 
 ### 창 모듈 (`org.thisisthepy.compose.window`)
 
+- **수정.** Windows 창에서 새 크기의 그리기 텍스처를 만들지 못하면, 그 크기를 다음 프레임들이 다시
+  요청합니다(연속 세 번까지). 전에는 창이 다른 크기를 받을 때까지 그 크기를 잃었습니다.
+  `dxc_native_frame_begin` 에서 스왑체인 리핏이 거부된 경우를 다루던 분기와 그 로그는 지웠습니다.
+  DirectComposition 한 경로에서는 그 분기에 들어갈 일이 없습니다.
+
 - **기능.** 가려진(비밀번호) 텍스트 필드를 그렇게 다룹니다 (#416, 접근성은 #392). 필드의 입력 세션이
   시작될 때 장면이 `ImeOptions.keyboardType`(Password 또는 NumberPassword)을 읽어 새
   `WindowPlatform.setMaskedTextInput(true)` 를, 끝나면 `false` 를 부릅니다. macOS 창(Kotlin/Native 와
