@@ -52,6 +52,7 @@ import platform.AppKit.NSDraggingDestinationProtocol
 import platform.AppKit.NSDraggingInfoProtocol
 import platform.AppKit.NSEvent
 import platform.AppKit.NSEventModifierFlagControl
+import platform.AppKit.NSEventTypeLeftMouseDown
 import platform.AppKit.NSFilenamesPboardType
 import platform.AppKit.NSMenu
 import platform.AppKit.NSTextInputClientProtocol
@@ -100,6 +101,7 @@ import platform.Foundation.NSMakeSize
 import platform.Foundation.NSNotFound
 import platform.Foundation.NSPointInRect
 import platform.Foundation.NSProcessInfo
+import platform.Foundation.NSUserDefaults
 import platform.Foundation.NSRange
 import platform.Foundation.NSRangePointer
 import platform.Foundation.NSRunLoop
@@ -253,6 +255,86 @@ class MacosWindow(
     }
 
     val accessibilityActive: Boolean get() = readerIsListening || VoiceOverState.enabled
+
+    /**
+     * Where the primary press that is held now landed, on the screen in AppKit's points, or
+     * null when none is held. A window move starts from it.
+     */
+    private var pressOnScreen: Pair<Double, Double>? = null
+
+    /** Which click in a row that press is, as the system counts them: 2 for a double click. */
+    private var pressClicks = 0
+
+    /** Whether the held press moves the window as soon as the pointer goes. */
+    private var moveWaits = false
+
+    /**
+     * Makes the press that is held now a press on a title bar: the window moves with it once
+     * the pointer goes, and the second press of a double click does what the user chose for
+     * title bars instead. Called by the content for a press in a place it means the window
+     * to be moved by. Returns false when no press is held.
+     *
+     * The move waits for the pointer because a click that never moves is not a move, and
+     * handing it to the system would take its release away from the content.
+     */
+    fun startMove(): Boolean {
+        if (pressOnScreen == null) return false
+        if (pressClicks == 2) {
+            pressOnScreen = null
+            performTitleBarDoubleClick()
+        } else {
+            moveWaits = true
+        }
+        return true
+    }
+
+    /**
+     * Hands the window to the system to move, keeping the point that was pressed under the
+     * pointer.
+     *
+     * The pointer has travelled since the press, at least by the drag that brought this
+     * about and by more when the content took its time to ask. The system moves the window
+     * from where the pointer is when it is asked, so the window is first put where it would
+     * be had it followed the pointer all along. Without that it trails the pointer.
+     *
+     * `performWindowDragWithEvent` wants the mouse down that begins the drag. That event has
+     * been delivered and is gone, so one is built at the pointer's place in the window; the
+     * system reads only its place and its window.
+     */
+    private fun beginMove() {
+        moveWaits = false
+        val press = pressOnScreen ?: return
+        pressOnScreen = null
+        val pointer = NSEvent.mouseLocation.useContents { x to y }
+        val origin = window.frame.useContents { origin.x to origin.y }
+        val moved = originAfterTravel(origin, press, pointer)
+        if (moved != origin) window.setFrameOrigin(CGPointMake(moved.first, moved.second))
+        val event = NSEvent.mouseEventWithType(
+            type = NSEventTypeLeftMouseDown,
+            location = window.mouseLocationOutsideOfEventStream,
+            modifierFlags = 0u,
+            timestamp = NSProcessInfo.processInfo.systemUptime,
+            windowNumber = window.windowNumber,
+            context = null,
+            eventNumber = 0,
+            clickCount = 1,
+            pressure = 1.0f,
+        ) ?: return
+        window.performWindowDragWithEvent(event)
+    }
+
+    /**
+     * Does what the system does when a title bar is pressed twice in a row: zooms the window,
+     * minimises it or leaves it, as the user chose in System Settings. The content covers the
+     * title bar, so the system never sees that double click itself.
+     */
+    private fun performTitleBarDoubleClick() {
+        when (titleBarDoubleClick(NSUserDefaults.standardUserDefaults.stringForKey("AppleActionOnDoubleClick"))) {
+            TitleBarDoubleClick.Zoom -> window.performZoom(null)
+            TitleBarDoubleClick.Minimize -> window.performMiniaturize(null)
+            TitleBarDoubleClick.Nothing -> Unit
+        }
+    }
 
     /** Releases the Skia Metal context and closes the underlying AppKit window. */
     fun close() {
@@ -689,6 +771,13 @@ class MacosWindow(
         override fun isAccessibilityElement(): Boolean = false
 
         override fun acceptsFirstMouse(event: NSEvent?) = true
+
+        // AppKit moves a window by a press on any view under its title bar that answers
+        // true here, and a view that is not opaque answers true unless it says otherwise.
+        // With the content under the title bar, that made a drag begun on a button in the
+        // bar move the window and press the button as well. The content decides where a
+        // press moves the window and starts that drag itself.
+        override fun mouseDownCanMoveWindow(): Boolean = false
         override fun viewWillMoveToWindow(newWindow: NSWindow?) = updateTrackingAreas()
 
         override fun updateTrackingAreas() {
@@ -740,10 +829,15 @@ class MacosWindow(
             // Control with the primary button is the secondary button on this platform.
             if (control && onContextMenu != null) return rightMouseDown(event)
             controlClick = control
+            pressOnScreen = if (control) null else window?.convertPointToScreen(event.locationInWindow)?.useContents { x to y }
+            pressClicks = event.clickCount.toInt()
+            moveWaits = false
             postPointer(event, WindowEvent.POINTER_DOWN, if (control) WindowEvent.SECONDARY_BUTTON else 0)
         }
 
         override fun mouseUp(event: NSEvent) {
+            pressOnScreen = null
+            moveWaits = false
             val was = controlClick
             controlClick = false
             postPointer(event, WindowEvent.POINTER_UP, if (was) WindowEvent.SECONDARY_BUTTON else 0)
@@ -793,8 +887,11 @@ class MacosWindow(
             super.cursorUpdate(event)
         }
 
-        override fun mouseDragged(event: NSEvent) =
+        override fun mouseDragged(event: NSEvent) {
+            // A press the content gave to the window: the system takes the pointer from here.
+            if (moveWaits) return beginMove()
             postPointer(event, WindowEvent.POINTER_MOVE)
+        }
 
         override fun rightMouseDragged(event: NSEvent) =
             postPointer(event, WindowEvent.POINTER_MOVE)

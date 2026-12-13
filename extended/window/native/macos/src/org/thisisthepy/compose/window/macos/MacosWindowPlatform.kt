@@ -437,6 +437,8 @@ class MacosWindowPlatform(
      * inside `setFrameSize` instead, against a layout rect still at the old size, and kept
      * what it read there.
      */
+    override fun startMove(): Boolean = window?.startMove() ?: false
+
     override fun caption(): org.thisisthepy.compose.window.WindowCaption {
         val current = window ?: return org.thisisthepy.compose.window.WindowCaption.None
         current.measureCaption()
