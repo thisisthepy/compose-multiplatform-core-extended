@@ -94,10 +94,12 @@ jobs:
         run: |
           mkdir -p ../../build
           cc -std=c11 -c -O2 -fPIC -Wall -Wextra -Werror -o ../../build/x11_native_views.o x11_native_views.c
+          # nm read once (extended/compose/tests/workflow-pipes.test.sh).
+          symbols="$(nm ../../build/x11_native_views.o)"
           for name in x11_error_trap_install native_view_shape_version native_view_has_input_shape \
             native_view_attach native_view_place native_view_set_visible native_view_focus \
             native_view_focus_scene native_view_detach native_view_restack native_view_focus_owner; do
-            nm ../../build/x11_native_views.o | grep -q " T dxc_$name\$" || {
+            grep -q " T dxc_$name\$" <<< "$symbols" || {
               echo "x11_native_views.c defines no dxc_$name" >&2
               exit 1
             }
