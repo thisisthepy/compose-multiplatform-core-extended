@@ -45,6 +45,10 @@
 // judge nothing; the exit status does not change. Their modes exit 0 unless the capture
 // failed, as drag does.
 // PROBE_DRAW_MS=<n> makes every frame take n ms longer, for a renderer that is slow to draw.
+// PROBE_STALL_MS=<n> holds the window n ms between taking a drag step's size and showing its
+// frame, the gap a stalled step has (compose-rust#1175). PROBE_UNBOUND=1 makes every drag take
+// the way of a Windows that cannot commit a frame with its size (compose-rust#364), so the two
+// ways can be compared on one machine.
 // PROBE_SAVE=<dir> writes the first faulty frames there as BMP files.
 // PROBE_SAVE_PHASE=<phase> (with PROBE_SAVE) also writes every composed frame of that phase,
 // faulty or not, as phase-NNN-<phase>.bmp, the first PROBE_SAVE_LIMIT (default 16) of them.
@@ -81,6 +85,10 @@
 
 #include "win32_window.h"
 #include "win32_probe_judge.h"
+
+// The window library's test seams (win32_window.c), kept out of the public header.
+extern void dxc_test_unbound_drags(int32_t unbound);
+extern void dxc_test_stall_drag_steps(int32_t ms);
 
 static struct dxc_native_window probe_window;
 static int probe_draw_ms;
@@ -1476,6 +1484,9 @@ int main(int argc, char **argv) {
     probe_marked = judge_mode;
     QueryPerformanceFrequency(&probe_frequency);
     probe_draw_ms = getenv("PROBE_DRAW_MS") != NULL ? atoi(getenv("PROBE_DRAW_MS")) : 0;
+    const char *unbound = getenv("PROBE_UNBOUND");
+    dxc_test_unbound_drags(unbound != NULL && strcmp(unbound, "1") == 0);
+    dxc_test_stall_drag_steps(getenv("PROBE_STALL_MS") != NULL ? atoi(getenv("PROBE_STALL_MS")) : 0);
     capture_save_dir = getenv("PROBE_SAVE");
     audit_dir = getenv("PROBE_AUDIT");
     if (audit_dir != NULL && audit_dir[0] == '\0') audit_dir = NULL;

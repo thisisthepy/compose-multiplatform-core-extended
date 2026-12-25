@@ -7,6 +7,12 @@ adds: the window modules, the design systems, the skiko scripts and the packagin
 
 ### Window modules (`org.thisisthepy.compose.window`)
 
+- **Feature.** On Windows 11 a drag of a window's edge brings each new size and its picture to the
+  screen as one change (compose-rust#364). Before, the size came first and the picture 2 to 4 ms
+  later, and now and then the screen showed the new size with the old picture (compose-rust#1175).
+  It uses parts of Windows that are not documented, looked up at run time; where one is missing,
+  and on Windows 10, a drag is drawn as before and the log says why.
+
 - **Feature.** The macOS windows report the plain title bar's height with their caption:
   `WindowCaption.plainHeight` (common and Kotlin/Native) and `TitleBarMetrics.plainHeight`
   (GraalVM), the bar of a titled window with no toolbar as AppKit frames it on the running

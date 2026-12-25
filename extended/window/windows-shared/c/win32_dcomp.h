@@ -66,6 +66,19 @@ int dxc_dcomp_end_draw(dxc_dcomp *comp, void *texture);
 int dxc_dcomp_commit(dxc_dcomp *comp);
 
 /**
+ * NULL when the device is an interop compositor's whose commits can carry a window's resize token
+ * (Windows 11), so DWM holds the window's new rectangle until the frame of that size is committed;
+ * otherwise why not (an older Windows, a missing piece, a commit that failed), and every commit
+ * is plain.
+ */
+const char *dxc_dcomp_synchronized(dxc_dcomp *comp);
+/**
+ * Commits what is pending together with token, a resize token from user32's
+ * GetResizeDCompositionSynchronizationObject. Falls back to dxc_dcomp_commit where the device is
+ * plain or the call fails. As dxc_dcomp_commit.
+ */
+int dxc_dcomp_commit_synchronized(dxc_dcomp *comp, HANDLE token);
+/**
  * Puts the visual on the window (shown 1) or takes it off (0), so the window shows its GDI
  * redirection surface (#319). Takes effect at the next commit. Zero on success.
  */
