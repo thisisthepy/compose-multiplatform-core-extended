@@ -163,43 +163,50 @@ fun Font(
 /**
  * Creates a Font from font file data Skia already holds.
  *
- * Every typeface loaded for this font refers to [data] instead of a copy of it, so the file
- * is held in memory once, however many times the font is loaded. The other factories hand
- * Skia a byte array, which Skia copies on every load while the array stays alive in the
- * Kotlin heap as well.
+ * Every typeface loaded for this font refers to the data [getData] returns instead of a copy of
+ * it, so the file is held in memory once, however many times the font is loaded. The [Font]
+ * functions hand Skia a byte array, which Skia copies on every load while the array stays alive
+ * in the Kotlin heap as well.
  *
- * [data] must stay open for as long as the font is in use.
+ * [getData] is asked each time a typeface is loaded, and the font does not keep what it returned.
+ * Compose keeps fonts in caches of its own, so an owner that is done with the file lets go of the
+ * data and returns an empty one from then on. The data must be open when it is returned: a
+ * typeface already made holds the file itself.
  *
  * @param identity Unique identity for a font. Used internally to distinguish fonts.
- * @param data Skia data holding the font file.
+ * @param getData should return the Skia data holding the font file.
  * @param weight The weight of the font. The system uses this to match a font to a font request
  * that is given in a [androidx.compose.ui.text.SpanStyle].
  * @param style The style of the font, normal or italic. The system uses this to match a font to a
  * font request that is given in a [androidx.compose.ui.text.SpanStyle].
+ * @param variationSettings The settings of a variable font. A variable font's style is determined
+ * by these alone, as it is for the [Font] functions.
  *
  * @see FontFamily
  */
 @OptIn(InternalComposeUiApi::class)
-fun Font(
+fun SkiaDataFont(
     identity: String,
-    data: SkData,
+    getData: () -> SkData,
     weight: FontWeight = FontWeight.Normal,
-    style: FontStyle = FontStyle.Normal
+    style: FontStyle = FontStyle.Normal,
+    variationSettings: FontVariation.Settings = FontVariation.Settings()
 ): Font = LoadedFont(
     identity = identity,
-    getData = { data.bytes },
+    getData = { getData().bytes },
     weight = weight,
     style = style,
-    variationSettings = FontVariation.Settings(),
-    nativeData = data,
+    variationSettings = variationSettings,
+    getNativeData = getData,
 )
 
 /**
- * The font file as Skia data: the data the font was made from, shared rather than copied, or
- * else a copy of the bytes [LoadedFont.data] returns.
+ * The font file as Skia data: the data the font reads, shared rather than copied, or else a copy
+ * of the bytes [LoadedFont.data] returns.
  */
 @OptIn(InternalComposeUiApi::class)
-internal fun LoadedFont.skiaData(): SkData = nativeData as? SkData ?: SkData.makeFromBytes(data)
+internal fun LoadedFont.skiaData(): SkData =
+    getNativeData?.invoke() as? SkData ?: SkData.makeFromBytes(data)
 
 private class SkiaBackedTypeface(
     alias: String?,

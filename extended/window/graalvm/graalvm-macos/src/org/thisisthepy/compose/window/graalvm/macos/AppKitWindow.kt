@@ -564,18 +564,20 @@ fun NativeWindow.measureTitleBar(): TitleBarMetrics {
     windowTitleBar(WordFactory.pointer(view), out)
     val close = out.read(2)
     val zoom = out.read(3)
+    val plain = out.read(6).takeIf { it > 0f }
     return TitleBarMetrics(
         windowHeight = out.read(0),
         contentLayoutHeight = out.read(1),
         closeMinX = close.takeIf { it >= 0f },
         zoomMaxX = zoom.takeIf { it >= 0f },
         // AppKit reports no corner radius through a public API, so it is looked up by
-        // style and release in the table the Kotlin/Native window uses too.
-        cornerRadius = macosCornerRadius(
+        // style and release in the table the Kotlin/Native window uses too. In full screen the
+        // window reports no plain bar, and its corners are the screen's.
+        cornerRadius = if (plain == null) null else macosCornerRadius(
             toolbar = out.read(4) > 0f,
             macosMajor = out.read(5).toInt(),
         )?.toFloat(),
-        plainHeight = out.read(6).takeIf { it > 0f },
+        plainHeight = plain,
     )
 }
 

@@ -283,12 +283,6 @@ void dxc_native_set_draw_callback(void (*callback)(void *), void *isolate_thread
 // DXC_REPORT_RESIZE. A stretched step is one the reader saw as the old picture scaled.
 static struct dxc_resize_stats dxc_resize_stats;
 
-static int dxc_legacy_resize(void) {
-    static int cached = -1;
-    if (cached < 0) cached = getenv("DXC_LEGACY_RESIZE") != NULL ? 1 : 0;
-    return cached;
-}
-
 static int dxc_report_resize(void) {
     static int cached = -1;
     if (cached < 0) {
@@ -629,8 +623,15 @@ static NSMenu *dxc_text_menu(id target) {
     BOOL _inSetFrameSize;
     BOOL _hasCachedTitleBar;
     float _cachedTitleBar[6];
+    // The window is in full screen, or on its way in, with its content under the bar.
+    BOOL _fullScreen;
+    // Whether full screen hid the toolbar, which was showing, so that leaving shows it again.
+    BOOL _fullScreenHidToolbar;
 }
 - (void)dxcRefreshTitleBar;
+- (void)dxcBeginFullScreen;
+- (void)dxcEndFullScreen;
+- (void)dxcPushResize;
 @end
 
 /** True once the window has been closed, so the renderer knows to stop. */
@@ -722,6 +723,13 @@ static DxcView *dxc_scene_view(NSWindow *window) {
     NSWindow *window = notification.object;
     [dxc_scene_view(window) dxcRefreshTitleBar];
 }
+- (void)windowWillEnterFullScreen:(NSNotification *)notification {
+    NSWindow *window = notification.object;
+    [dxc_scene_view(window) dxcBeginFullScreen];
+}
+- (void)windowDidFailToEnterFullScreen:(NSWindow *)window {
+    [dxc_scene_view(window) dxcEndFullScreen];
+}
 - (void)windowDidEnterFullScreen:(NSNotification *)notification {
     NSWindow *window = notification.object;
     [dxc_scene_view(window) dxcRefreshTitleBar];
@@ -729,6 +737,7 @@ static DxcView *dxc_scene_view(NSWindow *window) {
 - (void)windowDidExitFullScreen:(NSNotification *)notification {
     NSWindow *window = notification.object;
     [dxc_scene_view(window) dxcRefreshTitleBar];
+    [dxc_scene_view(window) dxcEndFullScreen];
 }
 @end
 
@@ -1169,13 +1178,43 @@ void dxc_native_set_cursor(int32_t shape) {
     if (layer.contentsScale == scale && CGSizeEqualToSize(layer.drawableSize, drawable)) return;
     layer.contentsScale = scale;
     layer.drawableSize = drawable;
+    [self dxcPushResize];
+}
 
+// Tells the scene the window's size in pixels, which is also when it reads the title bar again.
+- (void)dxcPushResize {
+    CGSize drawable = ((CAMetalLayer *)self.layer).drawableSize;
     struct dxc_event record;
     memset(&record, 0, sizeof record);
     record.kind = DXC_EVENT_RESIZE;
     record.x = (float)drawable.width;
     record.y = (float)drawable.height;
     dxc_push_event(record);
+}
+
+// AppKit draws an opaque toolbar band across the top of a full screen window even when the
+// toolbar is empty and the windowed title bar is transparent. It is hidden before AppKit lays
+// the Space out, and the title bar measures as none until full screen ends: the buttons keep
+// their frames while they are off the screen, so asking AppKit would still give the bar. A
+// window that kept the system's title bar has nothing under it and is left alone.
+- (void)dxcBeginFullScreen {
+    NSWindow *window = self.window;
+    if (_fullScreen || (window.styleMask & NSWindowStyleMaskFullSizeContentView) == 0) return;
+    _fullScreen = YES;
+    _fullScreenHidToolbar = window.toolbar != nil && window.toolbar.visible;
+    if (_fullScreenHidToolbar) window.toolbar.visible = NO;
+    [self dxcPushResize];
+}
+
+// Full screen ended, or AppKit could not enter it. The window's last resize comes before this,
+// so the scene is told once more and reads the windowed bar.
+- (void)dxcEndFullScreen {
+    if (!_fullScreen) return;
+    _fullScreen = NO;
+    if (_fullScreenHidToolbar) self.window.toolbar.visible = YES;
+    _fullScreenHidToolbar = NO;
+    [self dxcRefreshTitleBar];
+    [self dxcPushResize];
 }
 
 // Reads the title bar geometry once AppKit has laid the window out. Never called inside
@@ -1211,7 +1250,7 @@ void dxc_native_set_cursor(int32_t shape) {
     CAMetalLayer *layer = [self.layer isKindOfClass:[CAMetalLayer class]]
         ? (CAMetalLayer *)self.layer : nil;
     BOOL prevPresentsWithTransaction = layer != nil ? layer.presentsWithTransaction : NO;
-    if (layer != nil && !dxc_legacy_resize()) {
+    if (layer != nil) {
         layer.presentsWithTransaction = YES;
     }
     NSSize old_size = self.frame.size;
@@ -1237,7 +1276,7 @@ void dxc_native_set_cursor(int32_t shape) {
     // an edge is dragged, so waiting for it leaves the layer showing the last frame
     // scaled to fit. Skipped before the renderer has registered, which covers the sizes
     // the window takes while it is being made.
-    if (dxc_draw_frame != NULL && !dxc_legacy_resize()) {
+    if (dxc_draw_frame != NULL) {
         uint64_t begun = mach_absolute_time();
         dxc_vprobe_via = "set-frame";
         dxc_draw_frame(dxc_draw_thread);
@@ -1256,14 +1295,14 @@ void dxc_native_set_cursor(int32_t shape) {
 
 - (void)viewWillStartLiveResize {
     [super viewWillStartLiveResize];
-    if (!dxc_legacy_resize() && [self.layer isKindOfClass:[CAMetalLayer class]]) {
+    if ([self.layer isKindOfClass:[CAMetalLayer class]]) {
         ((CAMetalLayer *)self.layer).presentsWithTransaction = YES;
     }
 }
 
 - (void)viewDidEndLiveResize {
     [super viewDidEndLiveResize];
-    if (!dxc_legacy_resize() && [self.layer isKindOfClass:[CAMetalLayer class]]) {
+    if ([self.layer isKindOfClass:[CAMetalLayer class]]) {
         ((CAMetalLayer *)self.layer).presentsWithTransaction = NO;
     }
     dxc_native_resize_report();
@@ -1468,9 +1507,7 @@ int32_t dxc_native_window_open(
         // that has not caught up, not like a stretched one. Presenting with the Core
         // Animation transaction is enabled only during live resize and setFrameSize: so
         // steady-state rendering avoids main-thread present stalls.
-        if (!dxc_legacy_resize()) {
-            layer.contentsGravity = kCAGravityTopLeft;
-        }
+        layer.contentsGravity = kCAGravityTopLeft;
         layer.masksToBounds = YES;
         // Drawn at the density of the screen the window is on rather than in points, so
         // text is as sharp as the display can draw it.
@@ -1604,6 +1641,9 @@ void dxc_native_window_close(
  * the major release of macOS it runs on and the plain title bar's height on that release: the
  * bar AppKit frames for a titled window with no toolbar (FR-19.10). `out` holds seven floats.
  *
+ * In full screen a window with its content under the bar has no bar: both heights are the
+ * frame's, there are no buttons and no toolbar, and the plain bar's height is 0.
+ *
  * Raw measurements rather than an answer, because the answer is `macosWindowCaption` in
  * Kotlin, which the Kotlin/Native window also uses, so the two cannot disagree about where
  * the content starts. The corner radius is not among them: AppKit reports none through a
@@ -1625,6 +1665,11 @@ void dxc_native_window_title_bar(void *view_pointer, float *out) {
                                                styleMask:NSWindowStyleMaskTitled];
         out[6] = (float)(plain.size.height - 100);
         if (window == nil) {
+            return;
+        }
+        if (view->_fullScreen) {
+            out[0] = out[1] = (float)window.frame.size.height;
+            out[6] = 0;
             return;
         }
         if (!view->_inSetFrameSize) {

@@ -775,6 +775,48 @@ static void check_slot_root(NSWindow *window, void *view_pointer) {
     }
 }
 
+// compose-rust#1170: full screen draws no toolbar band and has no title bar to lay content out
+// under, and leaving it, or failing to enter it, brings both back. The delegate is told what
+// AppKit tells it, because a runner's session may refuse a real full screen Space.
+static void check_full_screen(const struct style *style, NSWindow *window, void *view_pointer, BOOL refused) {
+    NSNotification *note = [NSNotification notificationWithName:NSWindowWillEnterFullScreenNotification
+                                                         object:window];
+    float before[7], during[7], after[7];
+    dxc_native_window_title_bar(view_pointer, before);
+    struct dxc_event event;
+    while (dxc_native_poll_event(&event)) {}
+
+    [window.delegate windowWillEnterFullScreen:note];
+    dxc_native_window_title_bar(view_pointer, during);
+    int told = 0;
+    while (dxc_native_poll_event(&event)) told += event.kind == DXC_EVENT_RESIZE;
+    if (style->full_size_content) {
+        CHECK(window.toolbar == nil || !window.toolbar.visible, "%s: full screen hides the toolbar", style->name);
+        CHECK(during[0] == during[1] && during[0] > 0, "%s: no bar in full screen, got %.2f", style->name,
+              during[0] - during[1]);
+        CHECK(during[2] == -1 && during[3] == -1, "%s: no buttons in full screen", style->name);
+        CHECK(during[6] == 0, "%s: no plain bar in full screen, got %.2f", style->name, during[6]);
+        CHECK(told == 1, "%s: the scene is told on the way in, got %d", style->name, told);
+    } else {
+        CHECK(memcmp(before, during, sizeof before) == 0, "%s: the system's bar is left alone", style->name);
+    }
+
+    if (refused) {
+        [window.delegate windowDidFailToEnterFullScreen:window];
+    } else {
+        [window.delegate windowDidExitFullScreen:note];
+    }
+    told = 0;
+    while (dxc_native_poll_event(&event)) told += event.kind == DXC_EVENT_RESIZE;
+    CHECK(told == (style->full_size_content ? 1 : 0), "%s: the scene is told on the way out, got %d", style->name, told);
+    CHECK(window.toolbar == nil || window.toolbar.visible, "%s: the toolbar is back", style->name);
+    spin(0.1);
+    dxc_native_window_title_bar(view_pointer, after);
+    CHECK(fabsf((after[0] - after[1]) - (before[0] - before[1])) < 1.0f, "%s: the bar is back: %.2f, was %.2f",
+          style->name, after[0] - after[1], before[0] - before[1]);
+    CHECK(after[2] == before[2] && after[3] == before[3], "%s: the buttons are back", style->name);
+}
+
 int main(void) {
     @autoreleasepool {
         [NSApplication sharedApplication];
@@ -822,6 +864,10 @@ int main(void) {
         check_popup_menu();
         check_layer_resize_sync(opened[0].view);
         check_one_step_vertical_resize_title_bar(windows[0], opened[0].view);
+        for (int index = 0; index < 3; index++) {
+            check_full_screen(&styles[index], windows[index], opened[index].view, NO);
+            check_full_screen(&styles[index], windows[index], opened[index].view, YES);
+        }
         for (int index = 0; index < 3; index++) {
             dxc_native_window_close(opened[index].window, opened[index].view,
                                     opened[index].device, opened[index].queue, opened[index].layer);

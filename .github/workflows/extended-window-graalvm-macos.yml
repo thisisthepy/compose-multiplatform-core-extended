@@ -60,6 +60,9 @@ jobs:
       - name: The window code calls no private AppKit API
         run: ./scripts/check-no-private-api.sh
 
+      - name: One way to draw a resize, no switch chooses it
+        run: ./scripts/check-macos-one-resize.sh
+
       - name: The upcall table is generated and current
         run: graalvm/graalvm-macos/tools/gen-upcalls.sh --check
 

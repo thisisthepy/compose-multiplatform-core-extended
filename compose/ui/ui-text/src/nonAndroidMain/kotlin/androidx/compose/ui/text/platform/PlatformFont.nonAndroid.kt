@@ -93,12 +93,13 @@ class LoadedFont @InternalComposeUiApi constructor(
     ) : this(identity, getData, weight, style, FontVariation.Settings())
 
     /**
-     * The font file as the platform's own data, when the font was made from it (Skia's `Data` in
-     * ui-skiko): typefaces are made from it rather than from a copy of [data]. Not part of the
-     * font's identity.
+     * Reads the font file as the platform's own data, when the font was made from it (Skia's
+     * `Data` in ui-skiko): typefaces are made from it rather than from a copy of [data]. A
+     * function, as [getData] is, so that a font kept in a cache does not keep the file. Not part
+     * of the font's identity.
      */
     @InternalComposeUiApi
-    var nativeData: Any? = null
+    var getNativeData: (() -> Any)? = null
         private set
 
     @InternalComposeUiApi
@@ -108,9 +109,9 @@ class LoadedFont @InternalComposeUiApi constructor(
         weight: FontWeight,
         style: FontStyle,
         variationSettings: FontVariation.Settings,
-        nativeData: Any,
+        getNativeData: () -> Any,
     ) : this(identity, getData, weight, style, variationSettings) {
-        this.nativeData = nativeData
+        this.getNativeData = getNativeData
     }
 
     @ExperimentalTextApi

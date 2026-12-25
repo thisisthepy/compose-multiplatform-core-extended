@@ -5,6 +5,14 @@ adds: the window modules, the design systems, the skiko scripts and the packagin
 
 ## Unreleased
 
+### Compose modules (`org.thisisthepy.compose`)
+
+- **Changed.** A font made from Skia data is `SkiaDataFont(identity, getData, weight, style,
+  variationSettings)` in ui-skiko, in place of `Font(identity, data, weight, style)`. It asks for
+  the data each time a typeface is loaded and keeps none, so its owner can let go of the file while
+  Compose's caches still hold the font, and it takes the settings of a variable font
+  (compose-rust#1042).
+
 ### Window modules (`org.thisisthepy.compose.window`)
 
 - **Feature.** On Windows 11 a drag of a window's edge brings each new size and its picture to the
@@ -13,6 +21,12 @@ adds: the window modules, the design systems, the skiko scripts and the packagin
   It uses parts of Windows that are not documented, looked up at run time; where one is missing,
   and on Windows 10, a drag is drawn as before and the log says why.
 
+- **Removed.** The GraalVM macOS window no longer reads `DXC_LEGACY_RESIZE`, which brought back
+  the way it drew a resize before the picture stopped being stretched. Nothing set it.
+
+- **Fixed.** The GraalVM macOS window hides its empty toolbar in full screen, as the Kotlin/Native
+  window does, so no opaque band covers the top of the content. It reports no title bar until full
+  screen ends or AppKit cannot enter it (compose-rust#1170).
 - **Feature.** The macOS windows report the plain title bar's height with their caption:
   `WindowCaption.plainHeight` (common and Kotlin/Native) and `TitleBarMetrics.plainHeight`
   (GraalVM), the bar of a titled window with no toolbar as AppKit frames it on the running
