@@ -7,6 +7,11 @@
 
 ### 창 모듈 (`org.thisisthepy.compose.window`)
 
+- **기능.** Windows 11 에서 창 가장자리를 끌면 새 크기와 그 그림이 한 번에 화면에 나옵니다
+  (compose-rust#364). 전에는 크기가 먼저 바뀌고 그림이 2~4 ms 뒤에 와서, 새 크기에 이전 그림이 보이는
+  때가 가끔 있었습니다 (compose-rust#1175). 문서에 없는 Windows 기능을 실행할 때 찾아 씁니다. 그
+  기능이 없거나 Windows 10 이면 전과 같이 그리고, 이유를 로그에 남깁니다.
+
 - **기능.** 가려진(비밀번호) 텍스트 필드를 그렇게 다룹니다 (#416, 접근성은 #392). 필드의 입력 세션이
   시작될 때 장면이 `ImeOptions.keyboardType`(Password 또는 NumberPassword)을 읽어 새
   `WindowPlatform.setMaskedTextInput(true)` 를, 끝나면 `false` 를 부릅니다. macOS 창(Kotlin/Native 와
