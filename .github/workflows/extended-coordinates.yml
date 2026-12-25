@@ -76,5 +76,5 @@ jobs:
       - name: republish-skiko-mingw.py
         run: extended/skiko/tests/republish-skiko-mingw.test.sh
 
-      - name: republish-skiko-awt.py and repoint-desktop-skiko.py
+      - name: republish-skiko-awt.py, publish-skiko-root.py and repoint-skiko.py
         run: extended/skiko/tests/republish-skiko-awt.test.sh

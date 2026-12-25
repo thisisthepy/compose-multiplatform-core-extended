@@ -8,6 +8,9 @@
 //        gradle -p extended/compose/consumer-check -Plink=true -Ptargets=macosArm64,linuxX64 \
 //            linkReleaseExecutableMacosArm64 linkReleaseExecutableLinuxX64
 //
+// src/commonMain also uses org.jetbrains.skia with no skiko dependency of its own (#436), which
+// only the shared code's own compile shows: compileCommonMainKotlinMetadata, with every target.
+//
 // With -Plink=true each macOS and Linux target also links an executable (src/nativeMain), so
 // what resolves is also all a program needs: every klib's native half and skiko's are there.
 // mingwX64 is linked with MSVC on Windows, by mingw-program.
@@ -116,7 +119,7 @@ tasks.register("checkResolution") {
             failures.forEach { problems += "$name: cannot resolve ${it.requested.displayName}: ${it.failure.message}" }
             components.mapNotNull { it.moduleVersion }.forEach { module ->
                 if (forbidden.matches(module.group)) problems += "$name: JetBrains' ${module.group}:${module.name}:${module.version}"
-                // The desktop modules depend on the fork's skiko-awt (repoint-desktop-skiko.py);
+                // The fork's skiko root sends the desktop to its own skiko-awt (repoint-skiko.py);
                 // JetBrains' beside it would put skiko's classes on the path twice.
                 if (module.group == "org.jetbrains.skiko" && module.name == "skiko-awt") {
                     problems += "$name: JetBrains' org.jetbrains.skiko:skiko-awt:${module.version}, beside the fork's org.thisisthepy.compose.skiko:skiko-awt"

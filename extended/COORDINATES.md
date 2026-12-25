@@ -163,21 +163,22 @@ the publish workflow when one of them is missing from the bundle.
 
 ## What is not renamed, and why
 
-- **skiko.** `extended/skiko` builds skiko for `mingwX64` and as a static archive from
-  JetBrains' sources with a patch, into a local repository, under JetBrains' own
-  `org.jetbrains.skiko`. It is not published by this fork, and every Compose module asks for
-  skiko by that coordinate.
-- **skiko-awt** is the exception among the skiko artifacts: the patched jar (the AWT switch) is
-  this fork's, `org.thisisthepy.compose.skiko:skiko-awt:1.13.0-rc01-ext.2`, from
+- **skiko's klibs.** Every target but the desktop and `mingwX64` uses JetBrains' own
+  `org.jetbrains.skiko:skiko-<target>:0.156.1`. What this fork publishes is the module Compose
+  asks for, `org.thisisthepy.compose.skiko:skiko:1.13.0-rc01-ext.2`: JetBrains' root with the
+  desktop variants pointing at this fork's `skiko-awt`, and `mingwX64` variants, which JetBrains'
+  lacks, pointing at this fork's `skiko-mingwx64`
+  (`extended/skiko/publish-skiko-root.py`). `extended/skiko/repoint-skiko.py` changes every
+  module of this fork from JetBrains' root to this one, in the local repository and in the
+  Central bundle. One module for every target is what lets a source set shared by the desktop
+  and a native target use `org.jetbrains.skia` with no skiko dependency of its own;
+  `extended/publish/central_bundle.py validate` refuses a module still on JetBrains' root.
+- **skiko-awt** is the patched jar (the AWT switch),
+  `org.thisisthepy.compose.skiko:skiko-awt:1.13.0-rc01-ext.2`, from
   `extended/skiko/build-skiko-awt.sh`. Each variant of its Gradle module metadata declares one
-  capability, its own coordinate, because Amper accepts no other. To keep JetBrains' skiko-awt
-  off a class path, `extended/skiko/repoint-desktop-skiko.py` changes this fork's `*-desktop`
-  modules from `org.jetbrains.skiko:skiko` (their Gradle module metadata) and
-  `org.jetbrains.skiko:skiko-awt` (their POM) to this skiko-awt, in the local repository and in
-  the Central bundle; `extended/publish/central_bundle.py validate` refuses a second capability
-  on any variant and a desktop module still on JetBrains' skiko. Kotlin/Native and web modules
-  keep skiko. Its natives are JetBrains'
-  `skiko-awt-runtime-*` jars at `0.156.1`, and its packages are skiko's own.
+  capability, its own coordinate, because Amper accepts no other, and `validate` refuses a
+  second. Its natives are JetBrains' `skiko-awt-runtime-*` jars at `0.156.1`, and its packages
+  are skiko's own.
 - **Stubs this fork depends on from JetBrains.** Some modules depend on JetBrains artifacts
   at fixed versions that carry no classes and only point at androidx (the runtime and the
   like).

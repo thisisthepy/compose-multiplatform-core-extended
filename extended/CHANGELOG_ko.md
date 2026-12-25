@@ -26,6 +26,13 @@
 
 ### 배포
 
+- **수정.** 데스크톱과 네이티브 타깃이 함께 쓰는 코드에서, skiko 의존성을 따로 적지 않아도
+  `ui-graphics` 를 통해 `org.jetbrains.skia` 를 쓸 수 있습니다(#436). 데스크톱 모듈은 포크의
+  `skiko-awt` 를, 나머지는 JetBrains 의 `skiko` 를 가리켰는데, 공유 코드에는 모든 타깃이 같은
+  모듈에서 받는 것만 보입니다. 이제 모든 모듈이 `org.thisisthepy.compose.skiko:skiko` 를 가리키고, 이
+  루트가 데스크톱은 포크의 `skiko-awt` 로, `mingwX64` 는 포크의 `skiko-mingwx64` 로, 나머지는 JetBrains
+  의 klib 으로 보냅니다. `mingwX64` 모듈의 POM 도 JetBrains 가 배포하지 않는 좌표 대신 이
+  `skiko-mingwx64` 를 가리킵니다.
 - **고친 것.** Maven Central 릴리스에 Kotlin/JS 를 다시 담습니다(#325). 1.11.1-ext.6 은 `js` 를 뺐으므로
   (`CENTRAL_SKIP_TARGETS`) Kotlin/JS 소비자는 "No matching variant" 를 받았고, Gradle 플러그인의 JS 통합
   테스트 12개가 실패했습니다. 이 포크는 업스트림 Compose Multiplatform 을 그대로 대신하므로, 업스트림이

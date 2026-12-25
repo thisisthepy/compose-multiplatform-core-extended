@@ -135,6 +135,13 @@ adds: the window modules, the design systems, the skiko scripts and the packagin
 
 ### Publishing
 
+- **Fixed.** Code shared by the desktop and a native target sees `org.jetbrains.skia` through
+  `ui-graphics`, with no skiko dependency of its own (#436). The desktop modules named the fork's
+  `skiko-awt` and the others JetBrains' `skiko`, and shared code sees only what every target takes
+  from one module. Every module now names `org.thisisthepy.compose.skiko:skiko`, a root that sends
+  the desktop to the fork's `skiko-awt`, `mingwX64` to its `skiko-mingwx64` and every other target
+  to JetBrains' klib. The POMs of the `mingwX64` modules also name that `skiko-mingwx64` instead of
+  one JetBrains does not publish.
 - **Fix.** Releases on Maven Central carry Kotlin/JS again (#325). 1.11.1-ext.6 left `js` out
   (`CENTRAL_SKIP_TARGETS`), so a Kotlin/JS consumer of the fork got "No matching variant", and
   the Gradle plugin's 12 JS integration tests failed. The fork is a drop-in for upstream Compose

@@ -190,14 +190,18 @@ cat > "$d/ui-desktop-$V.module" <<JSON
 JSON
 python3 -I "$tool" sign "$out" > /dev/null
 expect_fail "a desktop module on JetBrains' skiko fails" "variant desktopRuntimeElements-published depends on JetBrains' org.jetbrains.skiko:skiko" "$out"
-python3 -I "$here/../../skiko/repoint-desktop-skiko.py" "$out" --require > /dev/null
+r="$out/org/thisisthepy/compose/skiko/skiko/$V"; mkdir -p "$r"
+pom "$r/skiko-$V.pom" org.thisisthepy.compose.skiko skiko "$V" jar "<!-- $MARKER -->"
+echo '{"formatVersion":"1.1","component":{"group":"org.thisisthepy.compose.skiko","module":"skiko","version":"'"$V"'"},"variants":[]}' > "$r/skiko-$V.module"
+python3 -I "$here/../../skiko/repoint-skiko.py" "$out" --require > /dev/null
 python3 -I "$tool" sign "$out" > /dev/null
 # Added after staging, so its POM lacks what staging adds; only the skiko lines count here.
 python3 -I "$tool" validate "$out" > "$work/log" || true
-if grep -q "JetBrains' org.jetbrains.skiko" "$work/log" || ! grep -q "depends on org.thisisthepy.compose.skiko:skiko-awt:$V" "$work/log"; then
+if grep -q "JetBrains' org.jetbrains.skiko" "$work/log" ||
+    ! grep -q '"module": "skiko"' "$d/ui-desktop-$V.module" || ! grep -q '"org.thisisthepy.compose.skiko"' "$d/ui-desktop-$V.module"; then
     fail "a repointed desktop module"; cat "$work/log" >&2
 else
-    pass "a desktop module repointed at the fork's skiko-awt passes the skiko check"
+    pass "a desktop module repointed at the fork's skiko passes the skiko check"
 fi
 out="$(build desktoppom)"
 d="$out/org/thisisthepy/compose/ui/ui-desktop/$V"; mkdir -p "$d"
