@@ -33,7 +33,7 @@ settings:
   publishing:
     enabled: true
     group: org.thisisthepy.compose.designsystem
-    version: 1.13.0-rc01-ext.2
+    version: 1.13.0-ext.1
     # Central asks for a sources jar beside every artifact; without it the bundle tool would
     # add an empty one.
     publishSources: true
