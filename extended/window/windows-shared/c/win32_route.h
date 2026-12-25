@@ -64,7 +64,7 @@
 // there, Windows hands out a resize token with each new size, and a commit that carries it is
 // composed together with the window's rectangle however late it comes. So where the window can
 // make such a commit, a drag's frames stay on the visual: each step's frame is committed with
-// the step's token, and nothing waits for a composition. Painting into the redirection surface
+// the step's token, after the step before it was composed. Painting into the redirection surface
 // leaves the new rectangle with the old picture between the size and the copy, a gap of 2 to
 // 4 ms in most steps and 40 ms in one that stalled (compose-rust#1175), which no wait can close.
 // The first step that gets no token ends this for the rest of its drag: the next step hands the
@@ -233,7 +233,7 @@ static void dxc_route_bind(struct dxc_route *route, int can) {
     route->bound = can && route->dragging && route->sink == DXC_ROUTE_COMPOSITION;
 }
 
-/** Whether a drag step's frame is committed with its size, so nothing waits for a composition. */
+/** Whether a drag step's frame is committed with its size. */
 static int dxc_route_is_bound(const struct dxc_route *route) {
     return route->bound;
 }

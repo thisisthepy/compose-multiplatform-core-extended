@@ -344,6 +344,7 @@ struct DxcWin {
     HWND bind_child;
     HANDLE bind_token;
     int bind_pending;
+    int bind_synchronized;
     int bind_steps;
     int bind_commits;
     // The Direct3D 11 device the surface is written with. Native (comp_native): a device of its
@@ -3995,6 +3996,7 @@ static void dxc_bind_start(HWND window) {
             DestroyWindow(child);
         } else {
             dxc_w->bind_child = child;
+            dxc_w->bind_synchronized = 1;
         }
     }
     if (why == NULL) {
@@ -4010,6 +4012,19 @@ static int dxc_bind_can(void) {
     return dxc_w->bind_child != NULL && !dxc_unbound_for_test && dxc_dcomp_synchronized(dxc_comp) == NULL;
 }
 
+/**
+ * Turns the resize synchronization on or off for the window and its child. It is on only while a
+ * drag's steps can be bound: with it on, Windows holds each new size for a LayoutCompleted, which
+ * a step painted into the redirection surface never sends, and such a drag took 0 or 1 steps.
+ */
+static void dxc_bind_synchronize(HWND window, int on) {
+    if (dxc_w->bind_child == NULL || dxc_w->bind_synchronized == on) return;
+    if (!dxc_bind_enable(window, on) || !dxc_bind_enable(dxc_w->bind_child, on)) {
+        fprintf(stderr, "compose-rust: dcomp: EnableResizeLayoutSynchronization(%d) was refused\n", on);
+    }
+    dxc_w->bind_synchronized = on;
+}
+
 /** WM_WINDOWPOSCHANGED of a bound drag's step: takes its token and posts its commit. */
 static void dxc_bind_on_size(HWND window, const WINDOWPOS *pos) {
     if (!dxc_route_is_bound(&dxc_route_state) || pos == NULL || (pos->flags & SWP_NOSIZE) != 0) return;
@@ -4022,6 +4037,7 @@ static void dxc_bind_on_size(HWND window, const WINDOWPOS *pos) {
     if (!dxc_route_step_token(&dxc_route_state, token != NULL)) {
         fprintf(stderr, "compose-rust: dcomp: no resize token for the step to %dx%d; the rest of this drag is "
                         "painted into the redirection surface\n", pos->cx, pos->cy);
+        dxc_bind_synchronize(window, 0);
         return;
     }
     dxc_w->bind_steps++;
@@ -4353,12 +4369,15 @@ static void dxc_predraw_resize(HWND window, const RECT *client) {
     dxc_resizing = 0;
     int drawn = dxc_predrawn.width == width && dxc_predrawn.height == height;
     double drawn_ms = dxc_elapsed_ms(started);
-    // A drag step waits for one composition before the window takes it, unless its frame is
-    // committed with its size.
-    int flushed = dragging && drawn && !dxc_route_is_bound(&dxc_route_state) ? dxc_dwm_flush() : 0;
+    // A drag step waits for one composition before the window takes it. One committed with its
+    // size waits as well: the step before it is on its way to the screen, and a size taken
+    // before that one was composed left the window's edge steps ahead of its picture (68 of 119
+    // frames at 200% on build 26100, with steps 4 to 6 ms apart).
+    int flushed = dragging && drawn ? dxc_dwm_flush() : 0;
     // The flush can come back just before the next composition, which would then show the new
     // size with the old picture. That one is let go by first.
-    double passed_ms = flushed ? dxc_drag_step_wait() : 0.0;
+    // Not for a step committed with its size, whose picture cannot come later than it.
+    double passed_ms = flushed && !dxc_route_is_bound(&dxc_route_state) ? dxc_drag_step_wait() : 0.0;
     if (dragging) {
         if (drawn) dxc_drag_predrawn_steps++;
         if (flushed) dxc_drag_flushed_steps++;
@@ -4719,6 +4738,7 @@ static LRESULT dxc_window_message(HWND window, UINT message, WPARAM wparam, LPAR
         dxc_drag_started_ms = dxc_now_ms();
         dxc_route_drag(&dxc_route_state, 1);
         dxc_route_bind(&dxc_route_state, dxc_bind_can());
+        dxc_bind_synchronize(window, dxc_route_is_bound(&dxc_route_state));
         dxc_w->bind_steps = 0;
         dxc_w->bind_commits = 0;
         dxc_mode("size-move", "off", "on", "WM_ENTERSIZEMOVE");
@@ -4733,6 +4753,8 @@ static LRESULT dxc_window_message(HWND window, UINT message, WPARAM wparam, LPAR
         dxc_bind_commit(window);
         dxc_resize_end_drag(&dxc_sizing);
         dxc_route_drag(&dxc_route_state, 0);
+        // As the window opened, so the next drag finds it on before its first step.
+        dxc_bind_synchronize(window, dxc_bind_can());
         dxc_mode("size-move", "on", "off", "WM_EXITSIZEMOVE");
         fprintf(stderr, "compose-rust: resize-proof drag steps drawn ahead=%d waited for a composition=%d\n",
                 dxc_drag_predrawn_steps, dxc_drag_flushed_steps);
@@ -6981,8 +7003,8 @@ static int32_t dxc_open_window(
     dxc_resize_fitted(&dxc_sizing, (int32_t)pixel_width, (int32_t)pixel_height);
     dxc_report_latency = getenv("DXC_REPORT_LATENCY") != NULL;
     fprintf(stderr,
-            "compose-rust: resize-mode: drag steps drawn ahead in WM_NCCALCSIZE; one not bound to its size waits "
-            "for one composition before the size changes (windows build %u)\n",
+            "compose-rust: resize-mode: drag steps drawn ahead in WM_NCCALCSIZE; each waits for one composition "
+            "before the size changes (windows build %u)\n",
             (unsigned)dxc_windows_build());
     dxc_log_monitor(window, "the window opened");
     dxc_memory_point("the window opened", adapter);
