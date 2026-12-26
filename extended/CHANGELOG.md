@@ -23,6 +23,10 @@ adds: the window modules, the design systems, the skiko scripts and the packagin
   pointer. `dxc_native_window_begin_drag(0)` does the same on the GraalVM window, where it did
   nothing.
 
+- **Fix.** Screen readers on Windows, Linux and macOS hear which option an editable combobox points
+  at. The windows matched the option by the combobox's value, which in an editable one is what was
+  typed; they now follow its id, `AccessibleElement.activeOptionId`. `struct dxc_element` ends in
+  `active_option_id` and is 504 bytes (compose-rust#942).
 - **Fix.** `common` compiles as a module for the JVM alone (#441). `Win32Idc` is internal now, in
   place of the annotation that kept it out of an Objective-C header and that Kotlin accepts in
   common sources only; read a cursor's number from `CursorShape.win32Idc`.

@@ -227,6 +227,7 @@ struct dxc_element {
     float range_value;
     char value[DXC_VALUE_BYTES];
     char hint[DXC_TEXT_BYTES];
+    int32_t active_option_id;
 };
 
 // The Kotlin writers (Win32Records.kt by cinterop's layout, Win32GraalWindow.kt by offset)
@@ -237,7 +238,7 @@ _Static_assert(offsetof(struct dxc_element, flags) == 132, "dxc_element flags of
 _Static_assert(offsetof(struct dxc_element, range_min) == 136, "dxc_element range offset");
 _Static_assert(offsetof(struct dxc_element, value) == 148, "dxc_element value offset");
 _Static_assert(offsetof(struct dxc_element, hint) == 404, "dxc_element hint offset");
-_Static_assert(sizeof(struct dxc_element) == 500, "dxc_element size");
+_Static_assert(sizeof(struct dxc_element) == 504, "dxc_element size");
 
 enum {
     DXC_ELEMENT_HAS_VALUE = 1 << 0,

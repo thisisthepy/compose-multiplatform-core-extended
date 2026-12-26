@@ -40,7 +40,7 @@
 _Static_assert(sizeof(struct dxc_event) == 136, "struct dxc_event is 136 bytes");
 _Static_assert(offsetof(struct dxc_event, text) == 28, "dxc_event text starts at 28");
 _Static_assert(offsetof(struct dxc_event, time_millis) == 128, "dxc_event time_millis starts at 128");
-_Static_assert(sizeof(struct dxc_element) == 500, "struct dxc_element is 500 bytes");
+_Static_assert(sizeof(struct dxc_element) == 504, "struct dxc_element is 504 bytes");
 _Static_assert(offsetof(struct dxc_element, label) == 20, "dxc_element label starts at 20");
 _Static_assert(offsetof(struct dxc_element, id) == 116, "dxc_element id starts at 116");
 _Static_assert(offsetof(struct dxc_element, parent_id) == 120, "dxc_element parent_id starts at 120");
@@ -51,6 +51,7 @@ _Static_assert(offsetof(struct dxc_element, range_min) == 136, "dxc_element rang
 _Static_assert(offsetof(struct dxc_element, range_value) == 144, "dxc_element range_value starts at 144");
 _Static_assert(offsetof(struct dxc_element, value) == 148, "dxc_element value starts at 148");
 _Static_assert(offsetof(struct dxc_element, hint) == 404, "dxc_element hint starts at 404");
+_Static_assert(offsetof(struct dxc_element, active_option_id) == 500, "dxc_element active_option_id starts at 500");
 _Static_assert(sizeof(struct dxc_native_window) == 5 * sizeof(void *), "five pointers");
 // #401: the header's pan kinds are win32_pan.h's, and win32_window.c asserts its own copy against
 // win32_pan.h the same way; Win32RecordsTest.kt ties the header to common's WindowEvent.
@@ -2340,6 +2341,7 @@ static struct dxc_element uia_element(int32_t id, int32_t parent, int32_t role, 
     el.parent_id = parent;
     el.states = states;
     el.actions = actions;
+    el.active_option_id = -1;
     return el;
 }
 
@@ -2411,33 +2413,36 @@ static void nfr8_uia_states_read_as_uia_states(void) {
     CHECK(DXC_UIA_EXPANDED == sdk[2] && DXC_UIA_LEAF == sdk[3]);
 }
 
-// #419: a combobox points at the option its value names, while focus stays in the field. The
+// #419: a combobox points at the option whose id it gives, while focus stays in the field. The
 // option offers SelectionItem, so the window can raise ElementSelected on it, and the combobox
 // opens and closes.
-static void issue419_uia_the_combobox_value_names_the_active_option(void) {
+static void issue419_uia_the_combobox_gives_the_active_option_by_id(void) {
     struct dxc_element els[5];
     els[0] = uia_element(1, -1, DXC_ROLE_COMBO_BOX, "Fruit", 0, 0,
                          DXC_STATE_ENABLED | DXC_STATE_FOCUSED | DXC_STATE_EXPANDABLE | DXC_STATE_EXPANDED,
                          DXC_ACTION_PRESS);
-    strncpy_s(els[0].value, sizeof els[0].value, "Banana", _TRUNCATE);
+    // Editable: its value is what was typed, which is another option's name here.
+    strncpy_s(els[0].value, sizeof els[0].value, "Apple", _TRUNCATE);
     els[0].flags = DXC_ELEMENT_HAS_VALUE;
+    els[0].active_option_id = 5;
     els[1] = uia_element(2, -1, DXC_ROLE_LIST, "", 0, 30, DXC_STATE_ENABLED, 0);
     els[2] = uia_element(3, 2, DXC_ROLE_LIST_ITEM, "Apple", 0, 30, DXC_STATE_ENABLED, DXC_ACTION_PRESS);
     els[3] = uia_element(4, 2, DXC_ROLE_LIST_ITEM, "Banana", 0, 60, DXC_STATE_ENABLED, DXC_ACTION_PRESS);
     els[4] = uia_element(5, 2, DXC_ROLE_LIST_ITEM, "Banana", 0, 90, DXC_STATE_ENABLED | DXC_STATE_SELECTED,
                          DXC_ACTION_PRESS);
-    // Of two options with the name, the selected one.
     CHECK(dxc_uia_active_option(els, 5, 0) == 4);
-    els[4].states = DXC_STATE_ENABLED;
+    els[0].active_option_id = 4;
     CHECK(dxc_uia_active_option(els, 5, 0) == 3);
     CHECK(dxc_uia_patterns(&els[3]) & DXC_UIA_SELECTION_ITEM);
     CHECK(dxc_uia_patterns(&els[0]) & DXC_UIA_EXPAND_COLLAPSE);
     CHECK(dxc_uia_expand_state(els[0].states) == DXC_UIA_EXPANDED);
-    // Only a combobox points, and only at a name an option has.
+    // Only a combobox points, and only at an option.
     CHECK(dxc_uia_active_option(els, 5, 1) == -1);
-    strncpy_s(els[0].value, sizeof els[0].value, "Durian", _TRUNCATE);
+    els[0].active_option_id = 2;
     CHECK(dxc_uia_active_option(els, 5, 0) == -1);
-    els[0].flags = 0;
+    els[0].active_option_id = 99;
+    CHECK(dxc_uia_active_option(els, 5, 0) == -1);
+    els[0].active_option_id = -1;
     CHECK(dxc_uia_active_option(els, 5, 0) == -1);
 }
 
@@ -2885,7 +2890,7 @@ int main(int argc, char **argv) {
     nfr8_uia_each_control_offers_its_patterns();
     nfr8_uia_states_read_as_uia_states();
     nfr8_uia_expand_and_collapse_become_actions();
-    issue419_uia_the_combobox_value_names_the_active_option();
+    issue419_uia_the_combobox_gives_the_active_option_by_id();
     nfr8_uia_runtime_ids_follow_the_scene_id();
     nfr8_uia_focus_and_hit_test();
     // No GPU on a runner: the window takes WARP on its own (dxc_adapter_choice).

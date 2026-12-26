@@ -87,20 +87,75 @@ class SceneSemantics(
         val removed = ArrayList<Int>()
         for (tree in gone) tree.forEachElement { removed += it.id }
         gone.clear()
+        // Only a semantics change can move what a combobox points at, and no element differs by it
+        // until the option's id is filled in below.
+        val said = trees.values.any { it.stale }
         for (tree in trees.values) tree.update(density, changed, removed)
-        if (changed.isEmpty() && removed.isEmpty()) return null
+        if (changed.isEmpty() && removed.isEmpty() && !said) return null
         val all = ArrayList<AccessibleElement>()
         for (tree in trees.values) tree.forEachElement { all += it }
+        val names = HashMap<Int, String>()
+        for (tree in trees.values) tree.collectActiveOptions(names)
+        pointAtOptions(all, names, changed)
+        if (changed.isEmpty() && removed.isEmpty()) return null
         return AccessibilityUpdate(changed, removed, all)
+    }
+
+    /** The option each combobox was last said to point at, by the combobox's id. */
+    private var pointedAt: Map<Int, Int> = emptyMap()
+
+    /**
+     * Gives every combobox in [all] the id of the option it points at. A state description can
+     * only name the option ([names], by the combobox's id), and the option is often in a popup's
+     * own tree, so it is looked up once every tree is described. A combobox that points at another
+     * element than before goes into [changed] even when nothing else about it did.
+     */
+    private fun pointAtOptions(
+        all: MutableList<AccessibleElement>,
+        names: Map<Int, String>,
+        changed: MutableList<AccessibleElement>,
+    ) {
+        val now = HashMap<Int, Int>()
+        if (names.isNotEmpty()) {
+            for (index in all.indices) {
+                val name = names[all[index].id] ?: continue
+                val option = optionNamed(all, name)
+                if (option >= 0) {
+                    all[index] = all[index].copy(activeOptionId = option)
+                    now[all[index].id] = option
+                }
+            }
+        }
+        val moved = (now.keys + pointedAt.keys).filterTo(HashSet()) { now[it] != pointedAt[it] }
+        pointedAt = now
+        if (now.isEmpty() && moved.isEmpty()) return
+        val ids = changed.mapTo(HashSet()) { it.id }
+        ids += moved
+        changed.clear()
+        all.filterTo(changed) { it.id in ids }
+    }
+
+    /** The id of the option called [name], a selected one first where several are, or -1. */
+    private fun optionNamed(elements: List<AccessibleElement>, name: String): Int {
+        val called = elements.filter { it.role == ElementRole.LIST_ITEM && it.label == name }
+        return (called.firstOrNull { it.states and AccessibleState.SELECTED != 0 } ?: called.firstOrNull())?.id ?: -1
     }
 
     /** Every control a reader is told about, described from scratch; [update] keeps nothing of it. */
     fun describe(density: Float): List<AccessibleElement> {
         val found = ArrayList<AccessibleElement>()
+        val names = HashMap<Int, String>()
         for (owner in trees.keys) {
             walk(owner.rootSemanticsNode, -1) { node, parentId ->
-                node.describe(parentId, density)?.also { found += it }
+                node.describe(parentId, density)?.also { element ->
+                    found += element
+                    node.activeOptionName(element)?.let { names[element.id] = it }
+                }
             }
+        }
+        for (index in found.indices) {
+            val name = names[found[index].id] ?: continue
+            found[index] = found[index].copy(activeOptionId = optionNamed(found, name))
         }
         return found
     }
@@ -136,6 +191,14 @@ class SceneSemantics(
 
         fun forEachElement(block: (AccessibleElement) -> Unit) {
             for (k in kept.values) k.element?.let(block)
+        }
+
+        /** The name of the option each combobox of this tree points at, by the combobox's id. */
+        fun collectActiveOptions(into: MutableMap<Int, String>) {
+            for (k in kept.values) {
+                val element = k.element ?: continue
+                k.node.activeOptionName(element)?.let { into[element.id] = it }
+            }
         }
 
         fun update(density: Float, changed: MutableList<AccessibleElement>, removed: MutableList<Int>) {
@@ -245,6 +308,11 @@ private inline fun walk(node: SemanticsNode, parentId: Int, visit: (SemanticsNod
 public object SceneDeclaredElementRoles {
     public var of: ((androidx.compose.ui.semantics.SemanticsConfiguration) -> Int?)? = null
 }
+
+/** The name of the option this node, told as [element], points at, for a combobox that says one. */
+private fun SemanticsNode.activeOptionName(element: AccessibleElement): String? =
+    if (element.role != ElementRole.COMBO_BOX) null
+    else declaredDescriptionOf(config.getOrNull(SemanticsProperties.StateDescription))?.activeOption
 
 /** What a reader is told about one node, or null for a node that is only arrangement. */
 internal fun SemanticsNode.describe(parentId: Int, density: Float): AccessibleElement? {

@@ -999,6 +999,19 @@ class AtspiTest {
     }
 
     @Test
+    fun linux_an_editable_combobox_names_its_active_descendant_and_says_when_it_moves() {
+        fun tree(active: String) = atspiTreeOf(
+            "Order", org.thisisthepy.compose.window.comboboxElements(active = active, typed = "an"), 1f, 400, 300,
+        )
+        assertEquals(4, tree("Banana").nodes.getValue(1).activeDescendant)
+        assertEquals(AtspiRole.LIST_BOX, tree("Banana").nodes.getValue(2).role)
+        val harness = Harness().also { assertTrue(it.bridge.start()) }
+        harness.bridge.update(tree("Banana"))
+        harness.bridge.update(tree("Cherry"))
+        assertEquals(node(1), harness.a11y.signals().single { it.member == "ActiveDescendantChanged" }.path)
+    }
+
+    @Test
     fun issue419_linux_moving_the_active_option_sends_active_descendant_changed() {
         val harness = Harness().also { assertTrue(it.bridge.start()) }
         harness.bridge.update(atspiTreeOf("Order", org.thisisthepy.compose.window.comboboxElements(), 1f, 400, 300))

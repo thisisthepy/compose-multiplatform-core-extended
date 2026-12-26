@@ -72,7 +72,7 @@ class Win32RecordsTest {
                 id = 9, parentId = 3, value = "50%", hint = "Changes the volume",
                 states = AccessibleState.ENABLED or AccessibleState.FOCUSED,
                 actions = AccessibleAction.SET_VALUE or AccessibleAction.INCREMENT,
-                rangeMin = 0f, rangeMax = 100f, rangeValue = 50f,
+                rangeMin = 0f, rangeMax = 100f, rangeValue = 50f, activeOptionId = 12,
             ),
             record,
         )
@@ -86,6 +86,7 @@ class Win32RecordsTest {
         assertEquals('5'.code.toByte(), record.value[0])
         assertEquals(0.toByte(), record.value[3])
         assertEquals('C'.code.toByte(), record.hint[0])
+        assertEquals(12, record.active_option_id)
     }
 
     /** A plain element says it has no value, range or hint, rather than an empty one. */
@@ -96,6 +97,7 @@ class Win32RecordsTest {
         Win32Records.writeElement(AccessibleElement(ElementRole.BUTTON, 0f, 0f, 1f, 1f, "OK", id = 4), record)
         assertEquals(0, record.flags)
         assertEquals(-1, record.parent_id)
+        assertEquals(-1, record.active_option_id)
         assertEquals(0.toByte(), record.value[0])
         // A range missing one of its numbers is no range.
         assertEquals(

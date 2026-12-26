@@ -126,6 +126,8 @@ struct dxc_element {
     // UTF-8, ending at the first zero, with DXC_ELEMENT_HAS_VALUE and DXC_ELEMENT_HAS_HINT.
     char value[DXC_VALUE_BYTES];
     char hint[DXC_TEXT_BYTES];
+    // For a combobox, the id of the option it points at while focus stays in it, or -1 for none.
+    int32_t active_option_id;
 };
 
 // What `flags` of an element says.

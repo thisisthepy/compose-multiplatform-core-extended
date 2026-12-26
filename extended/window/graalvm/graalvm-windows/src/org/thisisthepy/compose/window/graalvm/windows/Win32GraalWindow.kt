@@ -437,6 +437,7 @@ internal fun encodeWin32Elements(elements: List<AccessibleElement>): ByteArray {
         buffer.putFloat(at + ELEMENT_RANGE_OFFSET + 8, element.rangeValue ?: 0f)
         putText(buffer, at + ELEMENT_VALUE_OFFSET, win32FittedBytes(element.value.orEmpty(), VALUE_BYTES))
         putText(buffer, at + ELEMENT_HINT_OFFSET, win32LabelBytes(element.hint.orEmpty()))
+        buffer.putInt(at + ELEMENT_ACTIVE_OPTION_OFFSET, element.activeOptionId)
     }
     return buffer.array()
 }
@@ -560,7 +561,8 @@ internal const val ELEMENT_FLAGS_OFFSET = 132
 internal const val ELEMENT_RANGE_OFFSET = 136
 internal const val ELEMENT_VALUE_OFFSET = 148
 internal const val ELEMENT_HINT_OFFSET = 404
-internal const val ELEMENT_BYTES = 500
+internal const val ELEMENT_ACTIVE_OPTION_OFFSET = 500
+internal const val ELEMENT_BYTES = 504
 internal const val ELEMENT_HAS_VALUE = 1 shl 0
 internal const val ELEMENT_HAS_RANGE = 1 shl 1
 internal const val ELEMENT_HAS_HINT = 1 shl 2
