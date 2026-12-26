@@ -29,6 +29,8 @@ While a masked field has focus:
   context allows only ASCII-capable input sources
   (`allowedInputSourceLocales = [NSAllRomanInputSourcesLocaleIdentifier]`), so no marked text
   is made. The allowed sources are restored (`nil`) on blur.
+- **Its text is not handed out.** A macOS window answers an input method with the text near the
+  focused field's caret (`WindowPlatform.setFieldText`); for a masked field it is never told any.
 - **Edit > Cut and Copy are disabled** in the menu bar the GraalVM window installs
   (`validateMenuItem:` answers NO for `cut:` and `copy:`), and Cut and Copy of the window's own
   right-click text menu likewise. Paste and Select All stay. The Kotlin/Native window installs

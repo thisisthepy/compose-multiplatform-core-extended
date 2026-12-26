@@ -14,6 +14,13 @@
 
 ### 창 모듈 (`org.thisisthepy.compose.window`)
 
+- **수정.** macOS 창에 친 한글이 첫 단어부터 온전합니다 (compose-rust#1291). 입력기는 처음 보는 앱을 시험해
+  봅니다. 글자를 하나 넣고, 캐럿이 어디로 갔는지 묻고, 그 글자를 더 긴 음절로 바꿉니다. 두 macOS 창 모두
+  캐럿이 없다고 답하고 바꿀 범위를 버려서 첫 단어가 `ㅎㅏㄴ글` 로 나왔습니다. 이제 필드의 캐럿 주변
+  텍스트로 답하고(`WindowPlatform.setFieldText`), 비밀번호의 텍스트는 내주지 않습니다. 텍스트 이벤트는
+  대신할 범위를 함께 전합니다(`WindowEvent.replacement`). Backspace 는 필드보다 입력기가 먼저 받습니다.
+  키를 길게 눌러 고른 악센트 글자는 원래 글자를 대신합니다.
+
 - **수정.** `common` 을 JVM 전용 모듈로도 컴파일할 수 있습니다 (#441). `Win32Idc` 를 Objective-C 헤더에서
   빼던 주석은 Kotlin 이 공통 소스에서만 받으므로, 주석 대신 `internal` 로 바꿨습니다. 커서 번호는
   `CursorShape.win32Idc` 로 읽습니다.

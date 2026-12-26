@@ -509,6 +509,80 @@ static void check_secure_text_input(NSWindow *window, void *view_pointer) {
     while (dxc_native_poll_event(&event)) {}
 }
 
+// The next event of [kind] in the queue, passing over the others; zero kind where there is none.
+static struct dxc_event next_event(int32_t kind) {
+    struct dxc_event event;
+    while (dxc_native_poll_event(&event)) {
+        if (event.kind == kind) return event;
+    }
+    memset(&event, 0, sizeof event);
+    return event;
+}
+
+static void tell_field(const char *text) {
+    int32_t units = (int32_t)[NSString stringWithUTF8String:text].length;
+    dxc_native_set_field_text(text, (int32_t)strlen(text), 0, units, units, -1);
+}
+
+// What the Korean input method asks and does while it composes with nothing marked
+// (compose-rust#1291): it inserts a letter, looks where the caret went in the same key press,
+// reads the letter back and replaces it with the longer syllable. The same rules as
+// InputMethodDocumentTest.kt checks for the Kotlin/Native window.
+static void check_field_text(void *view_pointer) {
+    DxcView *view = (__bridge DxcView *)view_pointer;
+    NSRange nowhere = NSMakeRange(NSNotFound, 0);
+    struct dxc_event event;
+    while (dxc_native_poll_event(&event)) {}
+    dxc_native_set_field_text(NULL, 0, 0, 0, 0, -1);
+    CHECK(view.selectedRange.location == NSNotFound, "with no field there is no caret to name");
+
+    tell_field("echo ");
+    CHECK(NSEqualRanges(view.selectedRange, NSMakeRange(5, 0)), "the field's caret is answered");
+    [view insertText:@"\u314e" replacementRange:nowhere];
+    CHECK(NSEqualRanges(view.selectedRange, NSMakeRange(6, 0)), "the caret has moved before the event is read");
+    NSRange actual = nowhere;
+    NSAttributedString *read = [view attributedSubstringForProposedRange:NSMakeRange(5, 1) actualRange:&actual];
+    CHECK([read.string isEqual:@"\u314e"] && NSEqualRanges(actual, NSMakeRange(5, 1)), "the letter is read back");
+    tell_field("echo ");
+    CHECK(NSEqualRanges(view.selectedRange, NSMakeRange(6, 0)),
+          "a frame drawn before the letter was read does not take it back");
+    event = next_event(DXC_EVENT_TEXT_COMMIT);
+    CHECK(event.kind == DXC_EVENT_TEXT_COMMIT && event.buttons == 0, "the first letter replaces nothing");
+    tell_field("echo ㅎ");
+
+    [view insertText:@"\ud558" replacementRange:NSMakeRange(5, 1)];
+    event = next_event(DXC_EVENT_TEXT_COMMIT);
+    CHECK(event.buttons == DXC_REPLACES_TEXT && event.key_code == -1 && event.code_point == 1,
+          "the syllable replaces the letter before the caret: %d, %d, %d",
+          event.buttons, event.key_code, event.code_point);
+    CHECK(strcmp(event.text, "하") == 0, "the syllable is sent");
+    read = [view attributedSubstringForProposedRange:NSMakeRange(0, 99) actualRange:&actual];
+    CHECK([read.string isEqual:@"echo \ud558"] && NSEqualRanges(actual, NSMakeRange(0, 6)), "the whole field is read");
+
+    [view insertText:@"" replacementRange:NSMakeRange(5, 1)];
+    event = next_event(DXC_EVENT_TEXT_COMMIT);
+    CHECK(event.buttons == DXC_REPLACES_TEXT && event.text[0] == 0, "nothing in place of a range deletes it");
+    CHECK(NSEqualRanges(view.selectedRange, NSMakeRange(5, 0)), "and the caret goes back");
+    [view insertText:@"\x01" replacementRange:nowhere];
+    CHECK(NSEqualRanges(view.selectedRange, NSMakeRange(5, 0)), "a control character types nothing");
+
+    [view setMarkedText:@"\u314e" selectedRange:NSMakeRange(1, 0) replacementRange:nowhere];
+    CHECK(NSEqualRanges(view.markedRange, NSMakeRange(5, 1)), "marked text is where the field has it");
+    [view insertText:@"\ud558" replacementRange:nowhere];
+    CHECK(![view hasMarkedText] && NSEqualRanges(view.selectedRange, NSMakeRange(6, 0)), "finishing it replaces it");
+    while (dxc_native_poll_event(&event)) {}
+
+    dxc_native_set_field_text("yz", 2, 1000, 1002, 1002, -1);
+    [view insertText:@"a" replacementRange:NSMakeRange(3, 1)];
+    event = next_event(DXC_EVENT_TEXT_COMMIT);
+    CHECK(event.buttons == 0, "a range outside what is known is not followed");
+    CHECK([view attributedSubstringForProposedRange:NSMakeRange(0, 5) actualRange:NULL] == nil, "nor read");
+    dxc_native_set_field_text(NULL, 0, 0, 0, 0, -1);
+    CHECK([view attributedSubstringForProposedRange:NSMakeRange(1000, 2) actualRange:NULL] == nil,
+          "a field that is gone, or a password, is forgotten");
+    while (dxc_native_poll_event(&event)) {}
+}
+
 static int menus_tracked;
 
 // A right click puts up no menu of the window's own while no text menu is set, which is how
@@ -861,6 +935,7 @@ int main(void) {
         check_modifier_keys(windows[0], opened[0].view);
         check_right_click_menus(windows[0], opened[0].view);
         check_secure_text_input(windows[0], opened[0].view);
+        check_field_text(opened[0].view);
         check_popup_menu();
         check_layer_resize_sync(opened[0].view);
         check_one_step_vertical_resize_title_bar(windows[0], opened[0].view);

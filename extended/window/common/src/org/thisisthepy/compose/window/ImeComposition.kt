@@ -111,6 +111,15 @@ class ImeSession(private val emit: (WindowEvent) -> Unit) {
     }
 }
 
+/** The record of [text] an input method sent as [kind], in place of [replacing] where it named a range. */
+fun textEvent(kind: Int, text: String, replacing: TextReplacement?): WindowEvent {
+    val event = imeEvent(kind, text)
+    if (replacing == null) return event
+    return event.copy(
+        buttons = WindowEvent.REPLACES_TEXT, keyCode = replacing.start, codePoint = replacing.length,
+    )
+}
+
 /** A record for something an input method said: no position, no key, only the text. */
 fun imeEvent(kind: Int, text: String) = WindowEvent(
     kind = kind,

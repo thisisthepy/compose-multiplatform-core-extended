@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.LocalCursorBlinkEnabled
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
+import kotlinx.cinterop.useContents
 import org.thisisthepy.compose.window.WindowEvent
 import platform.AppKit.NSApplication
 import platform.AppKit.NSEvent
@@ -30,6 +31,7 @@ import platform.Foundation.NSMakeRange
 import platform.Foundation.NSNotFound
 import platform.Foundation.NSProcessInfo
 import platform.Foundation.NSSelectorFromString
+import platform.Foundation.string
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -85,6 +87,8 @@ class TypeOnceTest {
 
     private fun settle() {
         repeat(10) { window.host?.turn(10) }
+        // A turn only asks the display's clock for a frame, and a window nobody sees may get none.
+        window.host?.drawFrame()
     }
 
     private fun nsKey(down: Boolean, keyCode: Int, text: String, modifiers: Long) = NSEvent.keyEventWithType(
@@ -169,6 +173,84 @@ class TypeOnceTest {
         assertEquals(TextFieldValue("한 ", TextRange(2)), value)
     }
 
+    /**
+     * The Korean input method as macOS runs it in a client it has not seen (compose-rust#1291):
+     * nothing is marked. It inserts a letter, looks where the caret went inside the same key
+     * press, reads the letter back at the next one and replaces it with the longer syllable. A
+     * client whose caret does not move, or whose text cannot be read, gets each letter apart.
+     */
+    private inner class ReplacingKorean(private val steps: Map<Int, Pair<String, Boolean>>) : (NSEvent) -> Boolean {
+        var holding = ""
+
+        private fun caret() = client.selectedRange().useContents { location.toLong() }
+
+        override fun invoke(event: NSEvent): Boolean {
+            val at = caret()
+            val key = event.keyCode.toInt()
+            if (key == KEY_BACKSPACE && holding.isEmpty()) {
+                command("deleteBackward:")
+                return true
+            }
+            val (text, grows) = if (key == KEY_BACKSPACE) ("ㅎ" to true) else steps.getValue(key)
+            val before = NSMakeRange((at - 1).toULong(), 1u)
+            val readable = holding.isNotEmpty() &&
+                client.attributedSubstringForProposedRange(before, null)?.string == holding
+            if (grows && readable) {
+                client.insertText(text, before)
+            } else {
+                client.insertText(text, noRange)
+                assertEquals(at + 1, caret(), "the caret is asked for before the key press ends")
+            }
+            holding = text
+            return true
+        }
+    }
+
+    @Test
+    fun a_korean_word_composed_by_replacing_letters_is_whole() {
+        val korean = ReplacingKorean(
+            mapOf(
+                KEY_G to ("ㅎ" to false), KEY_K to ("하" to true), KEY_S to ("한" to true),
+                KEY_R to ("ㄱ" to false), KEY_M to ("그" to true), KEY_F to ("글" to true),
+            ),
+        )
+        open(korean)
+        value = TextFieldValue("echo ", TextRange(5))
+        settle()
+        press(KEY_G, "g")
+        press(KEY_K, "k")
+        assertEquals(TextFieldValue("echo 하", TextRange(6)), value)
+        press(KEY_S, "s")
+        press(KEY_R, "r")
+        press(KEY_M, "m")
+        press(KEY_F, "f")
+        assertEquals(TextFieldValue("echo 한글", TextRange(7)), value)
+    }
+
+    @Test
+    fun backspace_in_a_syllable_composed_by_replacing_takes_one_letter_of_it() {
+        val korean = ReplacingKorean(mapOf(KEY_G to ("ㅎ" to false), KEY_K to ("하" to true)))
+        open(korean)
+        value = TextFieldValue("a", TextRange(1))
+        settle()
+        press(KEY_G, "g")
+        press(KEY_K, "k")
+        press(KEY_BACKSPACE, "\u007f")
+        assertEquals(TextFieldValue("aㅎ", TextRange(2)), value, "the syllable is shorter and nothing else is gone")
+        korean.holding = ""
+        press(KEY_BACKSPACE, "\u007f")
+        assertEquals(TextFieldValue("a", TextRange(1)), value, "a Backspace handed back deletes as before")
+    }
+
+    @Test
+    fun a_backspace_the_input_method_does_nothing_with_still_deletes() {
+        open { true }
+        value = TextFieldValue("ab", TextRange(2))
+        settle()
+        press(KEY_BACKSPACE, "\u007f")
+        assertEquals(TextFieldValue("a", TextRange(1)), value)
+    }
+
     @Test
     fun backspace_arrows_enter_and_control_a_still_edit() {
         open(latin)
@@ -224,6 +306,9 @@ class TypeOnceTest {
 
     private companion object {
         const val KEY_A = 0x00
+        const val KEY_F = 0x03
+        const val KEY_R = 0x0F
+        const val KEY_M = 0x2E
         const val KEY_S = 0x01
         const val KEY_G = 0x05
         const val KEY_X = 0x07

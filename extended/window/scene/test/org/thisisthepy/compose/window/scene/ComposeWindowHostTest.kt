@@ -33,6 +33,7 @@ import org.thisisthepy.compose.window.CaptionAction
 import org.thisisthepy.compose.window.ContextMenuItem
 import org.thisisthepy.compose.window.WindowCaption
 import org.thisisthepy.compose.window.WindowEdge
+import org.thisisthepy.compose.window.FieldText
 import org.thisisthepy.compose.window.FramePresentRecord
 import org.thisisthepy.compose.window.SystemTheme
 import org.thisisthepy.compose.window.WindowConfig
@@ -128,6 +129,11 @@ internal class FakePlatform : WindowPlatform {
     var endedCompositions = 0
     override fun endComposition() {
         endedCompositions++
+    }
+    /** Every [WindowPlatform.setFieldText] the scene made, in order. */
+    val fieldTexts = ArrayList<FieldText?>()
+    override fun setFieldText(field: FieldText?) {
+        fieldTexts += field
     }
     /** Every [WindowPlatform.setMaskedTextInput] the scene made, in order. */
     val maskedInput = ArrayList<Boolean>()
