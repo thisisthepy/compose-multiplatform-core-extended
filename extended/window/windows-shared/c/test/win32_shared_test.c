@@ -2137,6 +2137,19 @@ static int probe_box_is(struct probe_box box, int32_t left, int32_t top, int32_t
     return box.left == left && box.top == top && box.right == right && box.bottom == bottom;
 }
 
+static void probe_picture_numbers(void) {
+    for (int number = 0; number < PROBE_NUMBERS; number++) {
+        uint32_t color = probe_number_color(number);
+        uint8_t bgra[4] = {(uint8_t)color, (uint8_t)(color >> 8), (uint8_t)(color >> 16), (uint8_t)(color >> 24)};
+        CHECK(probe_number_of(bgra) == number);
+        // The probe takes a pixel this much greener than it is red and blue for the backdrop.
+        CHECK(!(bgra[1] > bgra[2] + 30 && bgra[1] > bgra[0] + 30));
+    }
+    CHECK(probe_number_color(PROBE_NUMBERS) == probe_number_color(0));
+    const uint8_t strip[4] = {0xFF, 0x00, 0xFF, 0xFF}, green[4] = {0, 200, 0, 0xFF}, between[4] = {0x41, 0x40, 0x40, 0xFF};
+    CHECK(probe_number_of(strip) == -1 && probe_number_of(green) == -1 && probe_number_of(between) == -1);
+}
+
 static void probe_judge_arithmetic(void) {
     // The markers: 8 px, 16 px in from each corner.
     CHECK(probe_box_is(probe_mark_box(PROBE_MARK_TOP_LEFT, 300, 200), 16, 16, 24, 24));
@@ -2881,6 +2894,7 @@ int main(int argc, char **argv) {
     resize_decisions();
     route_tests();
     resize_predraw_decisions();
+    probe_picture_numbers();
     probe_judge_arithmetic();
     function_keys_reach_the_scene();
     pointer_buttons();
