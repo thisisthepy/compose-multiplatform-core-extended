@@ -84,8 +84,8 @@ jobs:
             case " $tasks " in *" $t "*) ;; *) tasks="$tasks $t" ;; esac
           done
           # A build-wide change checks every module's desktop API, the same check as above for
-          # each module. Not jbApiCheck, which also checks every target's klib dump and so
-          # compiles mingwX64 klibs this repository cannot resolve yet (#120).
+          # each module. The klib dumps of every target, mingwX64 included, are
+          # check-public-api.yml's (jbApiCheck after skiko for mingwX64), not this job's (#120).
           if [ "$all" = 1 ]; then
             # The modules this fork publishes (JetBrainsPublication), each that has a desktop
             # dump and is its own project rather than a compatibility stub's name.

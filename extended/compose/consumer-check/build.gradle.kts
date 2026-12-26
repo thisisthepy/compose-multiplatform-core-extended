@@ -3,10 +3,13 @@
 // classes comes with them: next to the fork's (org.thisisthepy.compose) it would be the same
 // classes twice, which no resolver merges because the groups differ.
 //
-// Usage: gradle -p extended/compose/consumer-check checkResolution [-PforkVersion=1.13.0-rc01-ext.2]
+// Usage: gradle -p extended/compose/consumer-check checkResolution [-PforkVersion=1.13.0-ext.1]
 //        [-Ptargets=jvm,macosArm64,linuxX64,linuxArm64,mingwX64] [-Pwindow=true]
 //        gradle -p extended/compose/consumer-check -Plink=true -Ptargets=macosArm64,linuxX64 \
 //            linkReleaseExecutableMacosArm64 linkReleaseExecutableLinuxX64
+//
+// src/commonMain also uses org.jetbrains.skia with no skiko dependency of its own (#436), which
+// only the shared code's own compile shows: compileCommonMainKotlinMetadata, with every target.
 //
 // With -Plink=true each macOS and Linux target also links an executable (src/nativeMain), so
 // what resolves is also all a program needs: every klib's native half and skiko's are there.
@@ -28,7 +31,7 @@ plugins {
     kotlin("multiplatform") version "2.4.20"
 }
 
-val forkVersion = providers.gradleProperty("forkVersion").orNull ?: "1.13.0-rc01-ext.2"
+val forkVersion = providers.gradleProperty("forkVersion").orNull ?: "1.13.0-ext.1"
 val wantedTargets = (providers.gradleProperty("targets").orNull ?: "jvm,macosArm64,linuxX64,linuxArm64,mingwX64")
     .split(",").map { it.trim() }.filter { it.isNotEmpty() }
 val withWindow = providers.gradleProperty("window").orNull?.toBoolean() ?: true
@@ -116,7 +119,7 @@ tasks.register("checkResolution") {
             failures.forEach { problems += "$name: cannot resolve ${it.requested.displayName}: ${it.failure.message}" }
             components.mapNotNull { it.moduleVersion }.forEach { module ->
                 if (forbidden.matches(module.group)) problems += "$name: JetBrains' ${module.group}:${module.name}:${module.version}"
-                // The desktop modules depend on the fork's skiko-awt (repoint-desktop-skiko.py);
+                // The fork's skiko root sends the desktop to its own skiko-awt (repoint-skiko.py);
                 // JetBrains' beside it would put skiko's classes on the path twice.
                 if (module.group == "org.jetbrains.skiko" && module.name == "skiko-awt") {
                     problems += "$name: JetBrains' org.jetbrains.skiko:skiko-awt:${module.version}, beside the fork's org.thisisthepy.compose.skiko:skiko-awt"

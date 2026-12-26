@@ -14,6 +14,8 @@
 #include "dxc_webview.h"
 
 #include <dlfcn.h>
+#include <errno.h>
+#include <fcntl.h>
 #include <poll.h>
 #include <pthread.h>
 #include <stdarg.h>
@@ -21,6 +23,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 // ---------------------------------------------------------------------------------------------
 // The libraries
@@ -904,6 +908,52 @@ void dxc_webview_fail(dxc_webview *view, int64_t id) {
     a->id = id;
     a->failed = 1;
     post_answer(a);
+}
+
+// The whole of the regular file at `path`, malloc'd, its size in `*length`; NULL for anything
+// else. Opened without blocking, so a pipe or a device is refused rather than waited on.
+static uint8_t *dxc_read_regular_file(const char *path, int64_t *length) {
+    if (path == NULL) return NULL;
+    int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+    if (fd < 0) return NULL;
+    struct stat info;
+    if (fstat(fd, &info) != 0 || !S_ISREG(info.st_mode) || info.st_size < 0) {
+        close(fd);
+        return NULL;
+    }
+    size_t size = (size_t)info.st_size;
+    uint8_t *data = malloc(size > 0 ? size : 1);
+    if (data == NULL) {
+        close(fd);
+        return NULL;
+    }
+    size_t got = 0;
+    while (got < size) {
+        ssize_t n = read(fd, data + got, size - got);
+        if (n < 0 && errno == EINTR) continue;
+        if (n < 0) {
+            free(data);
+            close(fd);
+            return NULL;
+        }
+        if (n == 0) break;  // the file shrank meanwhile: what is there
+        got += (size_t)n;
+    }
+    close(fd);
+    *length = (int64_t)got;
+    return data;
+}
+
+void dxc_webview_respond_file(dxc_webview *view, int64_t id, int32_t status, const char *headers,
+                              const char *path) {
+    int64_t length = 0;
+    uint8_t *data = dxc_read_regular_file(path, &length);
+    if (data == NULL) {
+        dxc_webview_respond(view, id, 404, "", NULL, 0);
+        return;
+    }
+    dxc_webview_respond(view, id, status, headers, data, length);
+    free(data);
 }
 
 void dxc_webview_destroy(dxc_webview *view) {

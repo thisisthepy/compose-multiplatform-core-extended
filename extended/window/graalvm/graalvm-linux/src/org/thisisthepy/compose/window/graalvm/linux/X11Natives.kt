@@ -102,6 +102,10 @@ internal object X11Natives {
     external fun setCursor(shape: Int)
 
     @JvmStatic
+    @CFunction("dxc_native_set_cursor_font")
+    external fun setCursorFont(glyph: Int)
+
+    @JvmStatic
     @CFunction("dxc_native_set_icon")
     external fun setIcon(rgba: CCharPointer?, width: Int, height: Int)
 

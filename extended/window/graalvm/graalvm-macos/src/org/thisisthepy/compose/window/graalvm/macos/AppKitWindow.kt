@@ -14,6 +14,7 @@ import org.graalvm.nativeimage.c.function.CFunctionPointer
 import org.graalvm.word.Pointer
 import org.graalvm.word.WordFactory
 import org.thisisthepy.compose.window.AccessibleElement
+import org.thisisthepy.compose.window.CursorShape
 import org.thisisthepy.compose.window.InternalWindowApi
 import org.thisisthepy.compose.window.NativeViewSlots
 import org.thisisthepy.compose.window.NativeViewSlotsBackend
@@ -72,6 +73,9 @@ private external fun accessibilitySnapshotNative(out: Pointer?, capacity: Int): 
 
 @CFunction("dxc_native_set_cursor")
 private external fun setCursorShape(shape: Int)
+
+@CFunction("dxc_native_set_cursor_appkit")
+private external fun setAppKitCursor(cursor: Int)
 
 @CFunction("dxc_native_pump")
 private external fun pumpEvents(seconds: Double)
@@ -517,6 +521,13 @@ fun takeAccessibilityArgument(): String? {
 fun setPointerShape(shape: Int) = setCursorShape(shape)
 
 /**
+ * Sets the pointer over the window by its CSS keyword (FR-47.1, #301): the `NSCursor`
+ * [CursorShape.appKit] names, or hidden for [CursorShape.None]. What crosses is the
+ * [org.thisisthepy.compose.window.AppKitCursor]'s ordinal.
+ */
+fun setPointerShape(shape: CursorShape) = setAppKitCursor(shape.appKit.ordinal)
+
+/**
  * What the application asked of its window, handed over before the window is made.
  *
  * Sizes are in points, which is what the window measures its content in.
@@ -823,6 +834,12 @@ private external fun nativePopupMenu(
 
 @CFunction("dxc_native_popup_menu_close")
 private external fun nativePopupMenuClose()
+
+@CFunction("dxc_native_window_start_move")
+private external fun nativeStartMove(view: Pointer?): Int
+
+/** Makes the press held on this window a press on its title bar. False when none is held. */
+internal fun NativeWindow.startMove(): Boolean = nativeStartMove(WordFactory.pointer(view)) != 0
 
 @CFunction("dxc_native_context_menu")
 private external fun nativeContextMenu(view: Pointer?, items: CCharPointer?): Int

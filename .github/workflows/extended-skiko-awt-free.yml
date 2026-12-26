@@ -84,7 +84,9 @@ jobs:
           curl -fsSL -o libs/skiko-runtime.jar "$central/org/jetbrains/skiko/skiko-awt-runtime-windows-x64/$SKIKO_VERSION/skiko-awt-runtime-windows-x64-$SKIKO_VERSION.jar"
           curl -fsSL -o libs/kotlin-stdlib.jar "$central/org/jetbrains/kotlin/kotlin-stdlib/$KOTLIN_VERSION/kotlin-stdlib-$KOTLIN_VERSION.jar"
           curl -fsSL -o libs/coroutines.jar "$central/org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/$COROUTINES_VERSION/kotlinx-coroutines-core-jvm-$COROUTINES_VERSION.jar"
-          unzip -o -q libs/skiko-runtime.jar 'skiko-windows-x64.dll' -d libs
+          # The JDK's jar: the Windows image has no unzip any more.
+          (cd libs && "$JAVA_HOME/bin/jar" xf skiko-runtime.jar skiko-windows-x64.dll)
+          test -s libs/skiko-windows-x64.dll
 
       - name: The native library does not link jawt
         run: |

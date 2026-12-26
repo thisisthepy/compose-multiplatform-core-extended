@@ -5,7 +5,7 @@
 #
 # Usage: extended/publish-local-all.sh <work-dir> [--targets "<publish-local.sh targets>"] [--dev]
 #
-# The version is gradle.properties' (jetbrains.publication.version.COMPOSE, 1.13.0-rc01-ext.2), and
+# The version is gradle.properties' (jetbrains.publication.version.COMPOSE, 1.13.0-ext.1), and
 # every artifact below is published at it, so a consumer pins one set:
 #
 #   org.thisisthepy.compose.<group>:<artifact>        extended/compose/publish-local.sh
@@ -35,7 +35,7 @@
 #
 # --targets overrides the Compose targets on any host, for a local build of fewer of them.
 #
-# --dev publishes every part as <version>-dev (1.13.0-rc01-ext.2-dev), a build that is not the
+# --dev publishes every part as <version>-dev (1.13.0-ext.1-dev), a build that is not the
 # release and so can never stand in for it in a local repository (extended/COORDINATES.md):
 # Compose with -Pextended.publication.dev=true, and the Amper projects and skiko scripts, which
 # name the version in their own files, with those files reading -dev until the run ends
@@ -218,7 +218,7 @@ if [[ $full_host -eq 1 ]]; then
     for target in $targets; do
         case "$target" in
             desktop) platforms="$platforms, jvm" ;;
-            macosArm64|linuxX64|iosArm64|iosSimulatorArm64|wasmJs) platforms="$platforms, $target" ;;
+            macosArm64|linuxX64|mingwX64|iosArm64|iosSimulatorArm64|wasmJs) platforms="$platforms, $target" ;;
         esac
     done
     echo "==> 3b. the design systems: $platforms"

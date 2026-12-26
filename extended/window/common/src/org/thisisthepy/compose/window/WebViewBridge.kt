@@ -119,12 +119,15 @@ sealed interface BridgeMessage {
 }
 
 /**
- * The origins that are the application's own, where the bridge works both ways: the custom
- * schemes, and the origin of every URL the application loaded (the config's `url` and
- * `baseUrl`, [WebView.loadUrl], [WebView.loadHtml]'s base). A page the user navigated to from
- * there is someone else's: its messages are dropped and nothing is posted to it.
+ * The origins whose pages talk to the host through the bridge (docs/webview-host.md §8.1).
+ *
+ * With [allowed] null, the application's own: the custom [schemes], and the origin of every URL
+ * the application loaded (the config's `url` and `baseUrl`, [WebView.loadUrl], [WebView.loadHtml]'s
+ * base). A page the user navigated to from there is someone else's: its messages are dropped and
+ * nothing is posted to it. With [allowed] a set ([WebViewConfig.allowedOrigins]), exactly those
+ * origins, and no other.
  */
-class WebViewOrigins(private val schemes: Set<String>) {
+class WebViewOrigins(private val schemes: Set<String>, private val allowed: Set<String>? = null) {
     private val loaded = mutableSetOf<String>()
 
     /** Records that the application loaded [url]. */
@@ -132,9 +135,10 @@ class WebViewOrigins(private val schemes: Set<String>) {
         originOf(url)?.let { loaded += it }
     }
 
-    /** Whether a page at [url] is the application's own. */
+    /** Whether a page at [url] talks to the host. */
     fun isOwn(url: String?): Boolean {
         val origin = originOf(url) ?: return false
+        if (allowed != null) return origin in allowed
         return origin.substringBefore("://") in schemes || origin in loaded
     }
 
@@ -159,6 +163,43 @@ class WebViewOrigins(private val schemes: Set<String>) {
             }
             if (defaultPort != null && authority.endsWith(defaultPort)) authority = authority.dropLast(defaultPort.length)
             return "$scheme://$authority"
+        }
+
+        /**
+         * Whether [text] is an origin as [originOf] writes it, of a host name, an IPv4 or a
+         * bracketed IPv6 address and an optional port: `https://ide.example`, `app://probe`. No
+         * path, no upper case, no default port, no wildcard.
+         */
+        fun isOrigin(text: String): Boolean {
+            if (originOf(text) != text) return false
+            val scheme = text.substringBefore("://")
+            if (scheme.isEmpty() || scheme[0] !in 'a'..'z' ||
+                !scheme.all { it in 'a'..'z' || it in '0'..'9' || it == '+' || it == '-' || it == '.' }
+            ) {
+                return false
+            }
+            val authority = text.substringAfter("://")
+            if ('@' in authority) return false
+            val host: String
+            val port: String?
+            if (authority.startsWith("[")) {
+                val close = authority.indexOf(']')
+                if (close < 0) return false
+                host = authority.substring(1, close)
+                if (host.isEmpty() || !host.all { it in '0'..'9' || it in 'a'..'f' || it == ':' || it == '.' }) return false
+                val rest = authority.substring(close + 1)
+                if (rest.isNotEmpty() && !rest.startsWith(":")) return false
+                port = rest.removePrefix(":").takeIf { rest.isNotEmpty() }
+            } else {
+                host = authority.substringBefore(':')
+                port = if (':' in authority) authority.substringAfter(':') else null
+                if (host.isEmpty() || host.startsWith('.') || host.endsWith('.') || ".." in host ||
+                    !host.all { it in 'a'..'z' || it in '0'..'9' || it == '-' || it == '.' }
+                ) {
+                    return false
+                }
+            }
+            return port == null || (port.isNotEmpty() && port.length <= 5 && port.all { it in '0'..'9' })
         }
     }
 }

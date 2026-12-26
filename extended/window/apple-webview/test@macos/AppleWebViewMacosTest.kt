@@ -7,7 +7,9 @@ import org.thisisthepy.compose.window.WebResourceReply
 import org.thisisthepy.compose.window.WebView
 import org.thisisthepy.compose.window.WebViewAvailability
 import org.thisisthepy.compose.window.WebViewConfig
+import org.thisisthepy.compose.window.WebViewFolder
 import org.thisisthepy.compose.window.WebViewListener
+import org.thisisthepy.compose.window.WebViewState
 import kotlinx.cinterop.interpretObjCPointerOrNull
 import kotlinx.cinterop.toCPointer
 import kotlinx.cinterop.CPointed
@@ -20,10 +22,16 @@ import platform.AppKit.NSWindowStyleMaskTitled
 import platform.Foundation.NSClassFromString
 import platform.Foundation.NSDate
 import platform.Foundation.NSDefaultRunLoopMode
+import platform.Foundation.NSFileManager
 import platform.Foundation.NSMakeRect
 import platform.Foundation.NSRunLoop
+import platform.Foundation.NSString
+import platform.Foundation.NSTemporaryDirectory
+import platform.Foundation.NSUTF8StringEncoding
+import platform.Foundation.NSUUID
 import platform.Foundation.dateWithTimeIntervalSinceNow
 import platform.Foundation.runMode
+import platform.Foundation.writeToFile
 import platform.darwin.DISPATCH_QUEUE_PRIORITY_DEFAULT
 import platform.darwin.dispatch_async
 import platform.darwin.dispatch_get_global_queue
@@ -41,7 +49,8 @@ import kotlin.time.TimeSource
 /**
  * The macOS backend of the webview host, on the system's WebKit in a real window: the §9
  * probes of extended/window/docs/webview-host.md that need no screen capture (load, JavaScript,
- * messages both ways, a custom scheme answered later, navigation, focus, destroy).
+ * messages both ways, allowed origins, a local folder, a custom scheme answered later,
+ * navigation, focus, destroy).
  */
 class AppleWebViewMacosTest {
     private val window = NSWindow(
@@ -68,10 +77,16 @@ class AppleWebViewMacosTest {
         val events = mutableListOf<String>()
         var ready: WebView? = null
         var deny: (String) -> Boolean = { false }
+        var whenReady: (WebView) -> Unit = {}
+
+        override fun onStateChanged(state: WebViewState) {
+            events += "state $state"
+        }
 
         override fun onReady(view: WebView) {
             ready = view
             events += "ready"
+            whenReady(view)
         }
 
         override fun onFailed(reason: String) {
@@ -113,8 +128,11 @@ class AppleWebViewMacosTest {
         val view = AppleWebViewHost().create(config, heard)
         views += view
         assertEquals(0L, view.handle, "no handle before onReady")
+        assertEquals(WebViewState.Creating, view.state)
         assertTrue(heard.events.isEmpty(), "nothing is reported before create returns")
         pumpUntil("onReady") { heard.ready != null }
+        assertEquals(WebViewState.Ready, view.state)
+        assertEquals(listOf("state Ready", "ready"), heard.events.take(2), "Ready is reported before onReady")
         // WKWebView is named only at run time: the module links no WebKit (#384).
         val webView = interpretObjCPointerOrNull<NSView>(view.handle.toCPointer<CPointed>()!!.rawValue)
         assertNotNull(webView, "the handle is a view")
@@ -188,6 +206,69 @@ class AppleWebViewMacosTest {
     }
 
     @Test
+    fun aPageOutsideTheAllowedOriginsHasNoBridge() {
+        val failing = WebResourceHandler { _, r -> r.fail() }
+        val (view, heard) = open(
+            WebViewConfig(html = page, baseUrl = "app://test/", schemes = mapOf("app" to failing), allowedOrigins = setOf("app://other")),
+        )
+        // app://test is a custom scheme the application loaded, and still not allowed.
+        view.eval("window.darkpyonix.postMessage({ from: 'test' })")
+        view.postMessage("{\"n\":1}")
+        view.eval("1")
+        assertTrue(heard.events.none { it.startsWith("message ") }, heard.events.toString())
+        // The same page at the allowed origin talks both ways.
+        view.loadHtml(page, baseUrl = "app://other/")
+        pumpUntil("the allowed page") { "loaded app://other/ true" in heard.events }
+        view.postMessage("{\"n\":2}")
+        pumpUntil("the echo") { heard.events.any { it.startsWith("message ") } }
+        assertEquals(listOf("message {\"echo\":{\"n\":2}}"), heard.events.filter { it.startsWith("message ") })
+    }
+
+    private fun write(path: String, text: String) {
+        @Suppress("CAST_NEVER_SUCCEEDS")
+        val written = (text as NSString).writeToFile(path, atomically = true, encoding = NSUTF8StringEncoding, error = null)
+        assertTrue(written, "cannot write $path")
+    }
+
+    @Test
+    fun aFolderIsServedAtItsOriginWithNoListingAndNothingAboveIt() {
+        val temp = NSTemporaryDirectory().trimEnd('/')
+        val dir = "$temp/dxc-webview-folder-${NSUUID().UUIDString}"
+        val files = NSFileManager.defaultManager
+        assertTrue(files.createDirectoryAtPath("$dir/site/sub", withIntermediateDirectories = true, attributes = null, error = null))
+        write("$dir/site/index.html", "<!doctype html><title>Folder</title><p id=p>from the folder</p>")
+        write("$dir/site/sub/a.txt", "a")
+        write("$dir/secret.txt", "secret")
+        try {
+            val (view, heard) = open(WebViewConfig(url = "site://app/", folder = WebViewFolder("$dir/site", "site://app")))
+            assertTrue("loaded site://app/ true" in heard.events, heard.events.toString())
+            assertEquals("\"from the folder\"", view.eval("document.getElementById('p').textContent").getOrThrow())
+            fun fetched(path: String, method: String = "GET"): String {
+                view.eval(
+                    "window.__s = null; fetch('$path', { method: '$method' })" +
+                        ".then(r => r.text().then(t => window.__s = r.status + ' ' + t), e => window.__s = 'error ' + e); 0",
+                )
+                var value = "null"
+                pumpUntil("the answer for $path") {
+                    value = view.eval("window.__s").getOrThrow()
+                    value != "null"
+                }
+                return value
+            }
+            assertEquals("\"200 a\"", fetched("sub/a.txt"))
+            assertEquals("\"404 \"", fetched("sub"), "a folder has no listing")
+            assertEquals("\"404 \"", fetched("missing.txt"))
+            assertEquals("\"404 \"", fetched("..%5Csecret.txt"))
+            assertEquals("\"405 \"", fetched("sub/a.txt", method = "POST"))
+            // The folder is a custom scheme of the application's: its page talks to the host.
+            view.eval("window.darkpyonix.postMessage('folder')")
+            pumpUntil("the folder's message") { "message \"folder\"" in heard.events }
+        } finally {
+            files.removeItemAtPath(dir, error = null)
+        }
+    }
+
+    @Test
     fun aCustomSchemeIsAnsweredLaterFromAnotherThread() {
         val asked = mutableListOf<String>()
         val handler = WebResourceHandler { request, reply ->
@@ -249,6 +330,60 @@ class AppleWebViewMacosTest {
         pumpUntil("leaving previous") { "leaving Previous" in heard.events }
     }
 
+    private val twoButtons = """<!doctype html><title>Two</title><button id="first">1</button><button id="last">2</button>"""
+
+    /** Whether the window's first responder is [webView] or a view inside it. */
+    private fun hasKeyboard(webView: NSView): Boolean =
+        (window.firstResponder as? NSView)?.isDescendantOf(webView) == true
+
+    @Test
+    fun focusFromEitherDirectionGivesTheViewTheKeyboardAndThePagesFirstOrLastElement() {
+        val (view, _) = open(WebViewConfig(html = twoButtons, baseUrl = "app://test/", schemes = mapOf("app" to WebResourceHandler { _, r -> r.fail() })))
+        val webView = interpretObjCPointerOrNull<NSView>(view.handle.toCPointer<CPointed>()!!.rawValue)!!
+        window.makeFirstResponder(null)
+        assertTrue(!hasKeyboard(webView))
+
+        view.focus(WebFocusDirection.Next)
+        assertTrue(hasKeyboard(webView), "Tab into the view gives it the keyboard")
+        assertEquals("\"first\"", view.eval("document.activeElement.id").getOrThrow())
+
+        window.makeFirstResponder(null)
+        view.focus(WebFocusDirection.Previous)
+        assertTrue(hasKeyboard(webView), "Shift+Tab into the view gives it the keyboard")
+        assertEquals("\"last\"", view.eval("document.activeElement.id").getOrThrow())
+
+        // Programmatic leaves the page's own focus where it was.
+        window.makeFirstResponder(null)
+        view.focus(WebFocusDirection.Programmatic)
+        assertTrue(hasKeyboard(webView))
+        assertEquals("\"last\"", view.eval("document.activeElement.id").getOrThrow())
+    }
+
+    @Test
+    fun focusAskedForWhileCreatingGivesTheViewTheKeyboardOnceReady() {
+        val heard = Heard()
+        var webView: NSView? = null
+        // As a widget does: the view goes into its slot in onReady.
+        heard.whenReady = {
+            webView = interpretObjCPointerOrNull<NSView>(it.handle.toCPointer<CPointed>()!!.rawValue)!!.also { v ->
+                v.setFrame(NSMakeRect(0.0, 0.0, 400.0, 300.0))
+                window.contentView!!.addSubview(v)
+            }
+        }
+        val view = AppleWebViewHost().create(
+            WebViewConfig(html = twoButtons, baseUrl = "app://test/", schemes = mapOf("app" to WebResourceHandler { _, r -> r.fail() })),
+            heard,
+        )
+        views += view
+        window.makeFirstResponder(null)
+        view.focus(WebFocusDirection.Next)
+        assertEquals(WebViewState.Creating, view.state)
+        pumpUntil("onReady") { heard.ready != null }
+        assertTrue(hasKeyboard(webView!!), "the focus asked for while Creating is done once Ready")
+        pumpUntil("the first page") { heard.events.any { it.startsWith("loaded ") } }
+        assertTrue(hasKeyboard(webView!!), "the page keeps the keyboard after it loads")
+    }
+
     @Test
     fun aDestroyedViewHasNoHandleAndIgnoresCalls() {
         val (view, heard) = open(WebViewConfig(html = page, baseUrl = "app://test/", schemes = mapOf("app" to WebResourceHandler { _, r -> r.fail() })))
@@ -256,6 +391,7 @@ class AppleWebViewMacosTest {
         webView.removeFromSuperview()
         view.destroy()
         assertEquals(0L, view.handle)
+        assertEquals(WebViewState.Gone, view.state)
         val before = heard.events.size
         view.loadUrl("app://test/again")
         view.postMessage("{}")

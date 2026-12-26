@@ -627,7 +627,18 @@ static NSMenu *dxc_text_menu(id target) {
     BOOL _fullScreen;
     // Whether full screen hid the toolbar, which was showing, so that leaving shows it again.
     BOOL _fullScreenHidToolbar;
+    // The primary press that is held now: where it landed, in the window and on the screen, and
+    // which click in a row it is. A window move starts from it (dxc_native_window_start_move).
+    BOOL _pressHeld;
+    NSPoint _pressInWindow;
+    NSPoint _pressOnScreen;
+    NSInteger _pressClicks;
+    // Whether the held press moves the window as soon as the pointer goes.
+    BOOL _moveWaits;
+    // Whether the system has the pointer for a move. The scene was told of the release then.
+    BOOL _moving;
 }
+- (int32_t)dxcStartMove;
 - (void)dxcRefreshTitleBar;
 - (void)dxcBeginFullScreen;
 - (void)dxcEndFullScreen;
@@ -661,6 +672,7 @@ static void dxc_nv_reflow(void);
 
 @implementation DxcSlotRoot
 - (BOOL)isOpaque { return NO; }
+- (BOOL)mouseDownCanMoveWindow { return NO; }
 // A slot is placed in pixels from the top left; points and the flip change with the window's
 // scale and the root's height, so each slot is placed again from the region it was last given.
 - (void)setFrameSize:(NSSize)size {
@@ -741,38 +753,99 @@ static DxcView *dxc_scene_view(NSWindow *window) {
 }
 @end
 
-// The shape of a pointer, as a number both sides agree on. A name would be a string
-// crossing every time the pointer moved over a different control.
+// AppKitCursor's entries (common CursorShape.kt), numbered by ordinal: the cursor a CSS keyword
+// takes on macOS is CursorShape.appKit, and that crosses as this number (#301).
+// AppKitCursorNumbersTest reads these lines, so keep the `DxcAppKitCursor<Name> = <n>` form.
 enum {
-    DXC_CURSOR_ARROW = 0,
-    DXC_CURSOR_HAND = 1,
-    DXC_CURSOR_TEXT = 2,
-    DXC_CURSOR_CROSSHAIR = 3,
-    DXC_CURSOR_RESIZE_LEFT_RIGHT = 4,
-    DXC_CURSOR_RESIZE_UP_DOWN = 5,
+    DxcAppKitCursorArrow = 0,
+    DxcAppKitCursorPointingHand = 1,
+    DxcAppKitCursorIBeam = 2,
+    DxcAppKitCursorIBeamVertical = 3,
+    DxcAppKitCursorCrosshair = 4,
+    DxcAppKitCursorOpenHand = 5,
+    DxcAppKitCursorClosedHand = 6,
+    DxcAppKitCursorOperationNotAllowed = 7,
+    DxcAppKitCursorContextualMenu = 8,
+    DxcAppKitCursorDragCopy = 9,
+    DxcAppKitCursorDragLink = 10,
+    DxcAppKitCursorResizeLeftRight = 11,
+    DxcAppKitCursorResizeUpDown = 12,
+    DxcAppKitCursorResizeLeft = 13,
+    DxcAppKitCursorResizeRight = 14,
+    DxcAppKitCursorResizeUp = 15,
+    DxcAppKitCursorResizeDown = 16,
+    DxcAppKitCursorHidden = 17,
 };
 
+/** The NSCursor an AppKitCursor names; nil for Hidden, the arrow for a number that is none. */
+static NSCursor *dxc_appkit_cursor(int32_t cursor) {
+    switch (cursor) {
+        case DxcAppKitCursorPointingHand: return NSCursor.pointingHandCursor;
+        case DxcAppKitCursorIBeam: return NSCursor.IBeamCursor;
+        case DxcAppKitCursorIBeamVertical: return NSCursor.IBeamCursorForVerticalLayout;
+        case DxcAppKitCursorCrosshair: return NSCursor.crosshairCursor;
+        case DxcAppKitCursorOpenHand: return NSCursor.openHandCursor;
+        case DxcAppKitCursorClosedHand: return NSCursor.closedHandCursor;
+        case DxcAppKitCursorOperationNotAllowed: return NSCursor.operationNotAllowedCursor;
+        case DxcAppKitCursorContextualMenu: return NSCursor.contextualMenuCursor;
+        case DxcAppKitCursorDragCopy: return NSCursor.dragCopyCursor;
+        case DxcAppKitCursorDragLink: return NSCursor.dragLinkCursor;
+        case DxcAppKitCursorResizeLeftRight: return NSCursor.resizeLeftRightCursor;
+        case DxcAppKitCursorResizeUpDown: return NSCursor.resizeUpDownCursor;
+        case DxcAppKitCursorResizeLeft: return NSCursor.resizeLeftCursor;
+        case DxcAppKitCursorResizeRight: return NSCursor.resizeRightCursor;
+        case DxcAppKitCursorResizeUp: return NSCursor.resizeUpCursor;
+        case DxcAppKitCursorResizeDown: return NSCursor.resizeDownCursor;
+        case DxcAppKitCursorHidden: return nil;
+        default: return NSCursor.arrowCursor;
+    }
+}
+
+// Whether this window hid the pointer. [NSCursor hide] is counted, so it is called once per
+// hiding and undone once by the next cursor that shows.
+static BOOL dxc_cursor_hidden;
+
 /**
- * Sets the shape of the pointer over this window.
+ * Sets the pointer over this window to the NSCursor an AppKitCursor names (its ordinal), or
+ * hides it for Hidden: the CSS keyword's shape, CursorShape.appKit.
  *
  * Called from the thread the scene runs on, because that is where a control decides what
  * the pointer should look like over it, and done on the main thread because the cursor
  * belongs to the window.
  */
-void dxc_native_set_cursor(int32_t shape) {
+void dxc_native_set_cursor_appkit(int32_t cursor) {
     dxc_on_main(^{
-        NSCursor *cursor = nil;
-        switch (shape) {
-            case DXC_CURSOR_HAND: cursor = NSCursor.pointingHandCursor; break;
-            case DXC_CURSOR_TEXT: cursor = NSCursor.IBeamCursor; break;
-            case DXC_CURSOR_CROSSHAIR: cursor = NSCursor.crosshairCursor; break;
-            case DXC_CURSOR_RESIZE_LEFT_RIGHT: cursor = NSCursor.resizeLeftRightCursor; break;
-            case DXC_CURSOR_RESIZE_UP_DOWN: cursor = NSCursor.resizeUpDownCursor; break;
-            default: cursor = NSCursor.arrowCursor; break;
+        NSCursor *named = dxc_appkit_cursor(cursor);
+        if (named == nil) {
+            if (!dxc_cursor_hidden) {
+                [NSCursor hide];
+                dxc_cursor_hidden = YES;
+            }
+            return;
         }
-        [cursor set];
+        if (dxc_cursor_hidden) {
+            [NSCursor unhide];
+            dxc_cursor_hidden = NO;
+        }
+        [named set];
     });
 }
+
+/**
+ * The six shapes of the scene's older pointer call (arrow, hand, text, crosshair, left-right
+ * and up-down resize, 0 to 5), each the AppKitCursor it is; anything else is the arrow.
+ */
+void dxc_native_set_cursor(int32_t shape) {
+    static const int32_t six[] = {
+        DxcAppKitCursorArrow, DxcAppKitCursorPointingHand, DxcAppKitCursorIBeam,
+        DxcAppKitCursorCrosshair, DxcAppKitCursorResizeLeftRight, DxcAppKitCursorResizeUpDown,
+    };
+    dxc_native_set_cursor_appkit(shape >= 0 && shape < 6 ? six[shape] : DxcAppKitCursorArrow);
+}
+
+/** Gives a window to the system to move. A variable so that the window's test can stand in. */
+static void dxc_system_moves_window(NSWindow *window, NSEvent *down) { [window performWindowDragWithEvent:down]; }
+static void (*dxc_move_window)(NSWindow *window, NSEvent *down) = dxc_system_moves_window;
 
 @implementation DxcView
 
@@ -783,6 +856,12 @@ void dxc_native_set_cursor(int32_t shape) {
 // bringing. Without this the first press on a control nobody has focused yet is eaten by
 // the activation, which reads to the reader as a control that ignored them once.
 - (BOOL)acceptsFirstMouse:(NSEvent *)event { return YES; }
+
+// AppKit moves a window by a press on any view under its title bar that answers YES here, and a
+// view that is not opaque answers YES unless it says otherwise. With the content under the title
+// bar, a drag begun on a button in the bar moved the window and pressed the button as well. The
+// scene says which presses move the window (dxc_native_window_start_move).
+- (BOOL)mouseDownCanMoveWindow { return NO; }
 
 - (void)dxcSend:(int32_t)kind event:(NSEvent *)event {
     NSPoint where = [self convertPoint:event.locationInWindow fromView:nil];
@@ -842,9 +921,95 @@ void dxc_native_set_cursor(int32_t shape) {
     if (!dxc_nv_scene_hears_move(self, event.locationInWindow)) return;
     [self dxcSend:DXC_EVENT_POINTER_MOVE event:event];
 }
-- (void)mouseDragged:(NSEvent *)event { [self dxcSend:DXC_EVENT_POINTER_MOVE event:event]; }
-- (void)mouseDown:(NSEvent *)event { [self dxcSend:DXC_EVENT_POINTER_DOWN event:event]; }
-- (void)mouseUp:(NSEvent *)event { [self dxcSend:DXC_EVENT_POINTER_UP event:event]; }
+- (void)mouseDragged:(NSEvent *)event {
+    if (_moving) return;
+    // A press the scene gave to the window: the system takes the pointer from here.
+    if (_moveWaits) {
+        [self dxcBeginMove];
+        return;
+    }
+    [self dxcSend:DXC_EVENT_POINTER_MOVE event:event];
+}
+- (void)mouseDown:(NSEvent *)event {
+    // Control with the primary button is the secondary button, which moves nothing.
+    _pressHeld = (event.modifierFlags & NSEventModifierFlagControl) == 0;
+    _pressInWindow = event.locationInWindow;
+    _pressOnScreen = [self.window convertPointToScreen:event.locationInWindow];
+    _pressClicks = event.clickCount;
+    _moveWaits = NO;
+    _moving = NO;
+    [self dxcSend:DXC_EVENT_POINTER_DOWN event:event];
+}
+- (void)mouseUp:(NSEvent *)event {
+    BOOL told = _moving;
+    _pressHeld = NO;
+    _moveWaits = NO;
+    _moving = NO;
+    if (!told) [self dxcSend:DXC_EVENT_POINTER_UP event:event];
+}
+
+/**
+ * Makes the held press a press on a title bar. The move waits for the pointer, because a click
+ * that never moves is not a move. The second press of a double click does what the user chose
+ * for title bars in System Settings, which the system cannot do itself with the content over
+ * the bar. Answers 0 when no press is held.
+ */
+- (int32_t)dxcStartMove {
+    if (!_pressHeld || self.window == nil) return 0;
+    if (_pressClicks != 2) {
+        _moveWaits = YES;
+        return 1;
+    }
+    _pressHeld = NO;
+    // Nothing is written until the user changes the setting, and every other value names a way
+    // of making the window larger.
+    NSString *chosen = [NSUserDefaults.standardUserDefaults stringForKey:@"AppleActionOnDoubleClick"];
+    if ([chosen isEqualToString:@"Minimize"]) [self.window performMiniaturize:nil];
+    else if (![chosen isEqualToString:@"None"]) [self.window performZoom:nil];
+    return 1;
+}
+
+/**
+ * Hands the window to the system to move, with the pressed point under the pointer.
+ *
+ * The system moves the window from where the pointer is when it is asked, and the pointer has
+ * travelled since the press, so the window first goes as far as the pointer has. The mouse down
+ * that performWindowDragWithEvent: wants is gone by now, so one is made at the pointer.
+ */
+- (void)dxcBeginMove {
+    NSWindow *window = self.window;
+    _moveWaits = NO;
+    _pressHeld = NO;
+    if (window == nil) return;
+    _moving = YES;
+    // The release that ends this press goes to the system, so the scene hears it now, or it
+    // would believe the button is still down.
+    NSPoint where = [self convertPoint:_pressInWindow fromView:nil];
+    CGFloat scale = window.backingScaleFactor > 0 ? window.backingScaleFactor : 1;
+    struct dxc_event record;
+    memset(&record, 0, sizeof record);
+    record.kind = DXC_EVENT_POINTER_UP;
+    record.x = (float)(where.x * scale);
+    record.y = (float)(where.y * scale);
+    record.modifiers = (int32_t)NSEvent.modifierFlags;
+    record.time_millis = (int64_t)(NSProcessInfo.processInfo.systemUptime * 1000.0);
+    dxc_push_event(record);
+
+    NSPoint pointer = NSEvent.mouseLocation;
+    NSPoint origin = window.frame.origin;
+    NSPoint moved = NSMakePoint(origin.x + pointer.x - _pressOnScreen.x, origin.y + pointer.y - _pressOnScreen.y);
+    if (!NSEqualPoints(moved, origin)) [window setFrameOrigin:moved];
+    NSEvent *down = [NSEvent mouseEventWithType:NSEventTypeLeftMouseDown
+                                       location:window.mouseLocationOutsideOfEventStream
+                                  modifierFlags:0
+                                      timestamp:NSProcessInfo.processInfo.systemUptime
+                                   windowNumber:window.windowNumber
+                                        context:nil
+                                    eventNumber:0
+                                     clickCount:1
+                                       pressure:1];
+    if (down != nil) dxc_move_window(window, down);
+}
 - (void)rightMouseDragged:(NSEvent *)event { [self dxcSend:DXC_EVENT_POINTER_MOVE event:event]; }
 - (void)otherMouseDown:(NSEvent *)event { [self dxcSend:DXC_EVENT_POINTER_DOWN event:event]; }
 - (void)otherMouseUp:(NSEvent *)event { [self dxcSend:DXC_EVENT_POINTER_UP event:event]; }
@@ -1925,9 +2090,35 @@ void dxc_native_window_action(int32_t action) {
     });
 }
 
-/** The system moves and sizes this window itself, so nothing is asked of it. */
+/**
+ * Makes the primary press held on this view a press on the window's title bar: the window moves
+ * once the pointer goes, and the second press of a double click does what the user chose for
+ * title bars. Called by the scene for a press in an empty part of its caption. Answers 0 when
+ * no press is held.
+ */
+int32_t dxc_native_window_start_move(void *view_pointer) {
+    __block int32_t started = 0;
+    dxc_on_main(^{
+    @autoreleasepool {
+        started = [(__bridge DxcView *)view_pointer dxcStartMove];
+    }
+    });
+    return started;
+}
+
+/**
+ * The same for whichever window holds a press now, as the other windows answer it. The system
+ * sizes the window from its own edges here, so an [edge] other than 0 asks nothing.
+ */
 void dxc_native_window_begin_drag(int32_t edge) {
-    (void)edge;
+    if (edge != 0) return;
+    dxc_on_main(^{
+    @autoreleasepool {
+        for (NSWindow *window in NSApp.windows) {
+            if ([window isKindOfClass:[DxcWindow class]] && [dxc_scene_view(window) dxcStartMove]) break;
+        }
+    }
+    });
 }
 
 /** Says where the caret is, in pixels from the window's top left. */

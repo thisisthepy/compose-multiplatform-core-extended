@@ -68,9 +68,9 @@ validate checks <dir> the way Central's validation does, and a little more:
          - every variant of a Gradle module declares no capability but the module's own
            coordinate: Amper takes a variant only when its capabilities are exactly that, and
            with a second one it finds no variant ("Platform is not supported by the library");
-         - no desktop (<name>-desktop) module's POM or Gradle module depends on JetBrains'
-           org.jetbrains.skiko:skiko or skiko-awt, which would put JetBrains' skiko-awt beside
-           this fork's on a class path;
+         - no Gradle module depends on JetBrains' org.jetbrains.skiko:skiko, and no desktop
+           (<name>-desktop) module or POM on it or on JetBrains' skiko-awt, which would put
+           that beside this fork's on a class path and hide skiko from shared code;
          - every --require coordinate is present.
          With --verify-signatures each .asc is checked with gpg; with --unsigned no .asc is
          asked for. --dev=<suffix> checks a dev build instead of a release: every version ends
@@ -552,7 +552,7 @@ def validate(out, version, required, verify, dev=None, unsigned=False):
             d_group, d_artifact, d_version = (text_of(dependency, k) for k in ("groupId", "artifactId", "version"))
             if artifact.endswith("-desktop") and d_group == "org.jetbrains.skiko" and d_artifact in ("skiko", "skiko-awt"):
                 errors.append(f"{where}: the POM depends on JetBrains' org.jetbrains.skiko:{d_artifact}, not on "
-                              f"{PREFIX}.compose.skiko:skiko-awt (run repoint-desktop-skiko.py)")
+                              f"{PREFIX}.compose.skiko:skiko-awt (run repoint-skiko.py)")
             if d_group.startswith(PREFIX) and d_version and "${" not in d_version and not d_version.startswith(("[", "(")):
                 if not present(out, d_group, d_artifact, d_version):
                     errors.append(f"{where}: depends on {d_group}:{d_artifact}:{d_version}, which is not in the bundle")
@@ -630,9 +630,10 @@ def check_capabilities(where, metadata):
     (or there are none, which means the same), so a variant with a second one is no variant
     to it, and a module whose every variant has one stops an Amper build with "Platform is
     not supported by the library". 1.11.1-ext.3's skiko-awt declared JetBrains'
-    org.jetbrains.skiko:skiko-awt beside its own. Also refuses a desktop module that still
-    depends on JetBrains' skiko, which repoint-desktop-skiko.py changes to this fork's
-    skiko-awt: without it JetBrains' skiko-awt reaches a class path beside the fork's.
+    org.jetbrains.skiko:skiko-awt beside its own. Also refuses a module that still depends
+    on JetBrains' skiko, which repoint-skiko.py changes to this fork's root: without it
+    JetBrains' skiko-awt reaches a class path beside the fork's, and code shared by the
+    desktop and a native target sees no skiko (#436).
     """
     errors = []
     group, artifact = where.split(":")[:2]
@@ -645,12 +646,13 @@ def check_capabilities(where, metadata):
             errors.append(f"{where}: variant {variant.get('name')} declares the capability {others} "
                           f"besides its own; Amper takes a variant only when its capabilities are "
                           f"exactly {group}:{artifact}")
-        if artifact.endswith("-desktop"):
-            for dependency in variant.get("dependencies", []):
-                if dependency.get("group") == "org.jetbrains.skiko" and dependency.get("module") in ("skiko", "skiko-awt"):
-                    errors.append(f"{where}: variant {variant.get('name')} depends on JetBrains' "
-                                  f"org.jetbrains.skiko:{dependency.get('module')}, not on "
-                                  f"{PREFIX}.compose.skiko:skiko-awt (run repoint-desktop-skiko.py)")
+        for dependency in variant.get("dependencies", []):
+            module = dependency.get("module")
+            if dependency.get("group") == "org.jetbrains.skiko" and (
+                    module == "skiko" or (module == "skiko-awt" and artifact.endswith("-desktop"))):
+                errors.append(f"{where}: variant {variant.get('name')} depends on JetBrains' "
+                              f"org.jetbrains.skiko:{module}, not on "
+                              f"{PREFIX}.compose.skiko:skiko (run repoint-skiko.py)")
     return errors
 
 

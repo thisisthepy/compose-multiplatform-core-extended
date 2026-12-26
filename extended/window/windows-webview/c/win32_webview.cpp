@@ -272,14 +272,40 @@ wchar_t *http_headers(const char *headers) {
     return out;
 }
 
+// The phrase a response's status line needs. WebView2 takes an empty one without an error, shows
+// a document answered so, and never settles a fetch or an XMLHttpRequest answered so. The same
+// words as the Android host's reasonPhrase, with the range answers.
+void reason_phrase(int32_t status, wchar_t (&out)[32]) {
+    const wchar_t *known = nullptr;
+    switch (status) {
+        case 200: known = L"OK"; break;
+        case 201: known = L"Created"; break;
+        case 204: known = L"No Content"; break;
+        case 206: known = L"Partial Content"; break;
+        case 301: known = L"Moved Permanently"; break;
+        case 302: known = L"Found"; break;
+        case 304: known = L"Not Modified"; break;
+        case 400: known = L"Bad Request"; break;
+        case 403: known = L"Forbidden"; break;
+        case 404: known = L"Not Found"; break;
+        case 416: known = L"Range Not Satisfiable"; break;
+        case 500: known = L"Internal Server Error"; break;
+        default: break;
+    }
+    if (known) lstrcpynW(out, known, 32);
+    else wsprintfW(out, L"Status %d", static_cast<int>(status));
+}
+
 void answer(dxc_webview *view, Pending *p, int32_t status, const char *headers, const uint8_t *body,
             int64_t length) {
     ComPtr<IStream> stream;
     stream.Attach(SHCreateMemStream(length > 0 ? body : nullptr, static_cast<UINT>(length > 0 ? length : 0)));
     wchar_t *lines = http_headers(headers);
+    wchar_t reason[32];
+    reason_phrase(status, reason);
     ComPtr<ICoreWebView2WebResourceResponse> response;
     if (view->environment &&
-        SUCCEEDED(view->environment->CreateWebResourceResponse(stream.Get(), status, L"", lines ? lines : L"",
+        SUCCEEDED(view->environment->CreateWebResourceResponse(stream.Get(), status, reason, lines ? lines : L"",
                                                                &response))) {
         p->args->put_Response(response.Get());
     }
@@ -511,14 +537,17 @@ void listen(dxc_webview *view) {
             [view](ICoreWebView2 *, ICoreWebView2ProcessFailedEventArgs *args) -> HRESULT {
                 COREWEBVIEW2_PROCESS_FAILED_KIND kind = COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED;
                 args->get_ProcessFailedKind(&kind);
-                const char *text = "a WebView2 process ended";
+                // Only the kinds that take the page with them: an iframe's render process and the
+                // GPU, utility and sandbox helper processes are restarted by WebView2 with the
+                // page still showing, so they leave the view Ready (webview-host.md §4.1).
+                const char *text = nullptr;
                 switch (kind) {
                     case COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED: text = "the browser process ended"; break;
                     case COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED: text = "the web content process ended"; break;
                     case COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE: text = "the web content process stopped answering"; break;
                     default: break;
                 }
-                emit_simple(view, DXC_WEBVIEW_PROCESS_GONE, nullptr, text, 0);
+                if (text) emit_simple(view, DXC_WEBVIEW_PROCESS_GONE, nullptr, text, 0);
                 return S_OK;
             }).Get(),
         &token);
@@ -706,6 +735,47 @@ void post_answer(dxc_webview *view, Answer *a) {
     }
     ReleaseSRWLockShared(&live_lock);
     if (!posted) free_answer(a);
+}
+
+
+// The whole of the regular file at `path` (UTF-8), malloc'd, its size in `*length`; nullptr for
+// anything else. A folder does not open without FILE_FLAG_BACKUP_SEMANTICS, and a device (CON,
+// NUL, a pipe) is refused by its type.
+uint8_t *read_regular_file(const char *path, int64_t *length) {
+    if (!path) return nullptr;
+    wchar_t *w = wide(path);
+    if (!w) return nullptr;
+    HANDLE file = CreateFileW(w, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                              OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    free(w);
+    if (file == INVALID_HANDLE_VALUE) return nullptr;
+    LARGE_INTEGER size;
+    if (GetFileType(file) != FILE_TYPE_DISK || !GetFileSizeEx(file, &size) || size.QuadPart < 0 ||
+        static_cast<unsigned long long>(size.QuadPart) > static_cast<unsigned long long>(SIZE_MAX)) {
+        CloseHandle(file);
+        return nullptr;
+    }
+    size_t total = static_cast<size_t>(size.QuadPart);
+    uint8_t *data = static_cast<uint8_t *>(malloc(total > 0 ? total : 1));
+    if (!data) {
+        CloseHandle(file);
+        return nullptr;
+    }
+    size_t got = 0;
+    while (got < total) {
+        DWORD chunk = total - got > 0x40000000 ? 0x40000000 : static_cast<DWORD>(total - got);
+        DWORD n = 0;
+        if (!ReadFile(file, data + got, chunk, &n, nullptr)) {
+            free(data);
+            CloseHandle(file);
+            return nullptr;
+        }
+        if (n == 0) break;  // the file shrank meanwhile: what is there
+        got += n;
+    }
+    CloseHandle(file);
+    *length = static_cast<int64_t>(got);
+    return data;
 }
 
 }  // namespace
@@ -954,6 +1024,18 @@ void dxc_webview_fail(dxc_webview *view, int64_t id) {
     a->id = id;
     a->failed = 1;
     post_answer(view, a);
+}
+
+void dxc_webview_respond_file(dxc_webview *view, int64_t id, int32_t status, const char *headers,
+                              const char *path) {
+    int64_t length = 0;
+    uint8_t *data = read_regular_file(path, &length);
+    if (!data) {
+        dxc_webview_respond(view, id, 404, "", nullptr, 0);
+        return;
+    }
+    dxc_webview_respond(view, id, status, headers, data, length);
+    free(data);
 }
 
 // The window's message loop runs WebView2: nothing of its own to pump or wait on.

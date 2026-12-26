@@ -1,9 +1,12 @@
 // The §9 probes of extended/window/docs/webview-host.md for the WebView2 backend, against the
 // real runtime in a real window: the runtime is found; a page loads from a base URL and posts
 // to the host; scripts return their value as JSON and a thrown error as a failure; a custom
-// scheme is answered from another thread and a request the page gave up on is cancelled; a
+// scheme is answered from another thread, a fetch with any status, a file by its path and a
+// folder or nothing as 404, and a request the page gave up on is cancelled; a
 // denied navigation does not happen; the view is placed where its host window is; a missing
-// runtime fails creation later, never inside create; destroy takes the host window down.
+// runtime fails creation later, never inside create; focus by direction puts the page's first
+// element in focus for 1 and its last for 2, by WebView2's own MoveFocus; destroy takes the
+// host window down.
 //
 // Built by MSVC against the static library of c/win32_webview.cpp and WebView2LoaderStatic.lib.
 // Prints "webview probe: ..." lines and exits 1 on the first failed check.
@@ -120,6 +123,7 @@ static int has_bridge(void) { return last_bridge[0] != 0; }
 static int has_title(void) { return last_title[0] != 0; }
 static int64_t want_cancel = 0;
 static int is_cancelled(void) { return cancelled_id == want_cancel; }
+static int never(void) { return 0; }
 
 static const char *eval(dxc_webview *view, const char *script, int *ok) {
     static int64_t next = 100;
@@ -131,6 +135,17 @@ static const char *eval(dxc_webview *view, const char *script, int *ok) {
     }
     *ok = last_script_ok;
     return last_script;
+}
+
+// Evaluates `script` until its value is not null, for a value a promise sets later.
+static const char *eval_settled(dxc_webview *view, const char *script, int *ok) {
+    ULONGLONG end = GetTickCount64() + 10000;
+    const char *value = eval(view, script, ok);
+    while (*ok == 1 && strcmp(value, "null") == 0 && GetTickCount64() < end) {
+        pump_until(never, 0.1);
+        value = eval(view, script, ok);
+    }
+    return value;
 }
 
 static void wait_loads(int more) {
@@ -196,6 +211,34 @@ static void missing_runtime(HWND parent, const dxc_webview_callbacks *callbacks)
     RemoveDirectoryA(empty);
     failed = 0;
     ready = 0;
+}
+
+// The page's fetch, and its XMLHttpRequest, get the status and the body of an answer, whatever the
+// status. WebView2 never settled either while the response had no reason phrase, although a document
+// answered the same way loaded.
+static void answers_settle(dxc_webview *view) {
+    static const int statuses[] = {200, 201, 206, 299, 400, 403, 404, 416, 500};  // 299 has no phrase of its own
+    static const uint8_t body[] = "body";
+    char script[640], wanted[32];
+    for (int i = 0; i < (int)(sizeof(statuses) / sizeof(statuses[0])); i++) {
+        for (int xhr = 0; xhr < 2; xhr++) {
+            int ok = 0;
+            snprintf(script, sizeof script,
+                     xhr ? "window.__got = null; var x = new XMLHttpRequest(); x.onload = () => window.__got = x.status + ' ' + x.responseText;"
+                           " x.onerror = () => window.__got = 'error'; x.open('GET', 'app://probe/status/%d'); x.send(); 0"
+                         : "window.__got = null; fetch('app://probe/status/%d').then(r => r.text().then(t => window.__got = r.status + ' ' + t))"
+                           ".catch(e => window.__got = 'error ' + e); 0",
+                     statuses[i]);
+            resource_id = 0;
+            eval(view, script, &ok);
+            CHECK(pump_until(has_resource, 20), "no request for app://probe/status/%d", statuses[i]);
+            dxc_webview_respond(view, resource_id, statuses[i], "Content-Type: text/plain", body, 4);
+            const char *value = eval_settled(view, "window.__got", &ok);
+            snprintf(wanted, sizeof wanted, "\"%d body\"", statuses[i]);
+            CHECK(ok == 1 && strcmp(value, wanted) == 0, "%s answered %d got %d '%s'", xhr ? "an XMLHttpRequest" : "a fetch",
+                  statuses[i], ok, value);
+        }
+    }
 }
 
 int main(void) {
@@ -283,6 +326,42 @@ int main(void) {
     value = eval(current, "document.getElementById('p').textContent", &ok);
     CHECK(ok == 1 && strcmp(value, "\"from the handler\"") == 0, "the served page says %d '%s'", ok, value);
 
+    answers_settle(current);
+
+    // A file answered by its path (a folder's, WebViewFolder); a folder, or a path with nothing
+    // there, is answered 404 with no listing.
+    char temp[MAX_PATH], folder[MAX_PATH], file[MAX_PATH], missing[MAX_PATH];
+    GetTempPathA(MAX_PATH, temp);
+    snprintf(folder, sizeof folder, "%sdxc-webview-probe-%lu", temp, GetCurrentProcessId());
+    CHECK(CreateDirectoryA(folder, NULL) || GetLastError() == ERROR_ALREADY_EXISTS, "no temporary folder");
+    snprintf(file, sizeof file, "%s\\hello.txt", folder);
+    snprintf(missing, sizeof missing, "%s\\missing.txt", folder);
+    FILE *written = fopen(file, "wb");
+    CHECK(written != NULL, "cannot write %s", file);
+    if (written) {
+        fputs("from the folder", written);
+        fclose(written);
+    }
+    resource_id = 0;
+    eval(current, "window.__file = null; fetch('app://probe/hello.txt').then(r => r.text())"
+                  ".then(t => window.__file = t, e => window.__file = 'error ' + e); 0", &ok);
+    CHECK(pump_until(has_resource, 20), "no request for app://probe/hello.txt");
+    dxc_webview_respond_file(current, resource_id, 200, "Content-Type: text/plain; charset=utf-8", file);
+    value = eval_settled(current, "window.__file", &ok);
+    CHECK(ok == 1 && strcmp(value, "\"from the folder\"") == 0, "the file says %d '%s'", ok, value);
+    const char *not_files[] = {folder, missing};
+    for (int i = 0; i < 2; i++) {
+        resource_id = 0;
+        eval(current, "window.__status = null; fetch('app://probe/not-a-file').then(r => r.text().then(t => window.__status = r.status + ' ' + t.length),"
+                      " e => window.__status = 'error ' + e); 0", &ok);
+        CHECK(pump_until(has_resource, 20), "no request for app://probe/not-a-file");
+        dxc_webview_respond_file(current, resource_id, 200, "Content-Type: text/plain", not_files[i]);
+        value = eval_settled(current, "window.__status", &ok);
+        CHECK(ok == 1 && strcmp(value, "\"404 0\"") == 0, "%s was answered %d '%s'", not_files[i], ok, value);
+    }
+    DeleteFileA(file);
+    RemoveDirectoryA(folder);
+
     // A request the page gave up on is cancelled, and its late answer dropped.
     resource_id = 0;
     eval(current, "fetch('app://probe/slow'); 0", &ok);
@@ -301,6 +380,27 @@ int main(void) {
     pump_until(has_title, 1.0);
     value = eval(current, "location.href", &ok);
     CHECK(ok == 1 && strcmp(value, "\"app://other/\"") == 0, "after a denied navigation the page is %s", value);
+
+    // Focus by direction: the slot gives the host window the keyboard, then the view moves it to
+    // the page's first element for 1 and its last for 2 (no bridge script here: WebView2's own).
+    dxc_webview_load_html(current, "<!doctype html><button id=first>1</button><button id=last>2</button>",
+                          "app://focus/");
+    wait_loads(1);
+    SetForegroundWindow(parent);
+    const int directions[2] = {1, 2};
+    const char *const wanted[2] = {"\"first\"", "\"last\""};
+    for (int i = 0; i < 2; i++) {
+        SetFocus(hostWindow);
+        dxc_webview_focus(current, directions[i]);
+        value = "";
+        for (int tries = 0; tries < 50; tries++) {
+            value = eval(current, "document.activeElement ? document.activeElement.id : ''", &ok);
+            if (ok == 1 && strcmp(value, wanted[i]) == 0) break;
+            pump_until(never, 0.1);
+        }
+        CHECK(ok == 1 && strcmp(value, wanted[i]) == 0, "focus %d put %s in focus, not %s", directions[i], value,
+              wanted[i]);
+    }
 
     // Destroy takes the host window down, and an answer after it is dropped.
     dxc_webview_destroy(current);
