@@ -69,7 +69,13 @@ jobs:
       - name: The probe, against the runtime
         run: |
           cl /nologo /std:c11 /W3 /Icinterop\include /Foout\ c\test\win32_webview_probe.c /Feout\win32_webview_probe.exe /link out\dxc_win32_webview.lib sdk\x64\WebView2LoaderStatic.lib user32.lib gdi32.lib ole32.lib oleaut32.lib shlwapi.lib advapi32.lib || exit /b 1
-          out\win32_webview_probe.exe || exit /b 1
+          out\win32_webview_probe.exe
+          for %%d in (origins reason sync) do (
+            echo ===== DXC_DIAG=%%d
+            set "DXC_DIAG=%%d"
+            out\win32_webview_probe.exe
+          )
+          exit /b 1
 
       - uses: actions/upload-artifact@v4
         with:

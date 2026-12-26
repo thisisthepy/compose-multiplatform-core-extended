@@ -23,6 +23,7 @@
 
 #include <new>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -37,6 +38,12 @@ namespace {
 
 // ---------------------------------------------------------------------------------------------
 // Strings
+
+// DIAGNOSTIC BRANCH ONLY: DXC_DIAG names what to try ("origins reason sync").
+bool diag(const char *what) {
+    const char *asked = getenv("DXC_DIAG");
+    return asked && strstr(asked, what) != nullptr;
+}
 
 // UTF-8 to a new UTF-16 string, freed with free(); NULL for NULL.
 wchar_t *wide(const char *text) {
@@ -278,13 +285,13 @@ void answer(dxc_webview *view, Pending *p, int32_t status, const char *headers, 
     stream.Attach(SHCreateMemStream(length > 0 ? body : nullptr, static_cast<UINT>(length > 0 ? length : 0)));
     wchar_t *lines = http_headers(headers);
     ComPtr<ICoreWebView2WebResourceResponse> response;
-    if (view->environment &&
-        SUCCEEDED(view->environment->CreateWebResourceResponse(stream.Get(), status, L"", lines ? lines : L"",
-                                                               &response))) {
-        p->args->put_Response(response.Get());
-    }
+    HRESULT made = view->environment->CreateWebResourceResponse(stream.Get(), status, diag("reason") ? L"OK" : L"", lines ? lines : L"",
+                                                                &response);
+    HRESULT put = SUCCEEDED(made) ? p->args->put_Response(response.Get()) : E_FAIL;
     free(lines);
-    p->deferral->Complete();
+    HRESULT completed = p->deferral ? p->deferral->Complete() : S_FALSE;
+    printf("diag: answer to %lld status %d: stream %d, create 0x%08lx, put 0x%08lx, complete 0x%08lx\n", static_cast<long long>(p->id),
+           status, stream ? 1 : 0, static_cast<unsigned long>(made), static_cast<unsigned long>(put), static_cast<unsigned long>(completed));
 }
 
 void deliver(dxc_webview *view, Answer *a) {
@@ -388,6 +395,11 @@ void on_resource(dxc_webview *view, ICoreWebView2WebResourceRequestedEventArgs *
     // A load_html base URL of http(s) is filtered for its document only; anything else of
     // that URL goes to the network as usual.
     if (!own_scheme(view, uri.value)) return;
+    printf("diag: request context %d\n", static_cast<int>(context));
+    if (diag("sync") && context != COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT) {
+        Pending now{-1, args, nullptr, nullptr};
+        answer(view, &now, 200, "Content-Type: text/plain", reinterpret_cast<const uint8_t *>("body"), 4);
+    }
 
     Pending *p = new (std::nothrow) Pending{next_request_id(), args, nullptr, view->pending};
     if (!p || FAILED(args->GetDeferral(&p->deferral))) {
@@ -533,6 +545,25 @@ void listen(dxc_webview *view) {
                 return S_OK;
             }).Get(),
         &token);
+    // What the browser's network log and console say, by name.
+    const wchar_t *const watched[] = {L"Network.requestWillBeSent", L"Network.responseReceived", L"Network.loadingFinished",
+                                      L"Network.loadingFailed", L"Log.entryAdded", L"Runtime.consoleAPICalled"};
+    for (const wchar_t *name : watched) {
+        ComPtr<ICoreWebView2DevToolsProtocolEventReceiver> receiver;
+        if (FAILED(w->GetDevToolsProtocolEventReceiver(name, &receiver))) continue;
+        receiver->add_DevToolsProtocolEventReceived(
+            handler<ICoreWebView2DevToolsProtocolEventReceivedEventHandler, ICoreWebView2 *, ICoreWebView2DevToolsProtocolEventReceivedEventArgs *>(
+                [name](ICoreWebView2 *, ICoreWebView2DevToolsProtocolEventReceivedEventArgs *event) -> HRESULT {
+                    CoString json;
+                    event->get_ParameterObjectAsJson(json.put());
+                    Utf8 method(name), text(json.value);
+                    printf("diag: %s %.900s\n", method.get(), text.get());
+                    return S_OK;
+                }).Get(),
+            &token);
+    }
+    w->CallDevToolsProtocolMethod(L"Network.enable", L"{}", nullptr);
+    w->CallDevToolsProtocolMethod(L"Log.enable", L"{}", nullptr);
     for (int i = 0; i < view->scheme_count; i++) {
         size_t n = wcslen(view->schemes[i]) + 4;
         wchar_t *filter = static_cast<wchar_t *>(malloc(sizeof(wchar_t) * n));
@@ -815,6 +846,10 @@ dxc_webview *dxc_webview_create(int64_t parent, const dxc_webview_config *config
                 auto registration = Microsoft::WRL::Make<CoreWebView2CustomSchemeRegistration>(view->schemes[i]);
                 registration->put_TreatAsSecure(TRUE);
                 registration->put_HasAuthorityComponent(TRUE);
+                if (diag("origins")) {
+                    LPCWSTR any[] = {L"*"};
+                    printf("diag: allowed origins 0x%08lx\n", static_cast<unsigned long>(registration->SetAllowedOrigins(1, any)));
+                }
                 registrations[i] = registration;
                 raw[i] = registrations[i].Get();
             }
