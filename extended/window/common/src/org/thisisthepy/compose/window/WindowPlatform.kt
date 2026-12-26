@@ -175,6 +175,14 @@ interface WindowPlatform {
     fun endComposition() {}
 
     /**
+     * The focused field's text near its caret, for an input method that asks the window for it,
+     * or null with no field focused or with a password, which is not handed out. Said after a
+     * frame, when it changed or an input method's text went in, and at once when the field's
+     * session ends. The default does nothing, for a window whose input method does not ask.
+     */
+    fun setFieldText(field: FieldText?) {}
+
+    /**
      * Whether the focused field is masked (a password), said when its input session starts
      * and again, false, when it ends (#416, `docs/masked-text-field.md`). A macOS window turns
      * secure event input on and keeps the input method off while it is true, and disables

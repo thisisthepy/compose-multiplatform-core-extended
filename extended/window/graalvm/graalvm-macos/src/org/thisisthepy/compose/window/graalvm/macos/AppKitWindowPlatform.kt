@@ -3,6 +3,7 @@ package org.thisisthepy.compose.window.graalvm.macos
 import org.thisisthepy.compose.window.AccessibleAction
 import org.thisisthepy.compose.window.AccessibleElement
 import org.thisisthepy.compose.window.ContextMenuItem
+import org.thisisthepy.compose.window.FieldText
 import org.thisisthepy.compose.window.MacosAxSnapshot
 import org.thisisthepy.compose.window.MacosTitleBar
 import org.thisisthepy.compose.window.macosAccessibleContentFindings
@@ -248,6 +249,8 @@ class AppKitWindowPlatform : WindowPlatform {
 
     override fun setImeSpot(x: Int, y: Int) = setNativeImeSpot(x.toFloat(), y.toFloat())
 
+    override fun setFieldText(field: FieldText?) = setNativeFieldText(field)
+
     override fun endComposition() = endNativeComposition()
 
     override fun setMaskedTextInput(masked: Boolean) = setNativeSecureTextInput(masked)
@@ -331,7 +334,8 @@ class AppKitWindowPlatform : WindowPlatform {
                 // for it can hand that over as text. Never text anybody meant to type.
                 WindowEvent.TEXT_COMMIT -> {
                     val text = printableText(event.text)
-                    if (text.isNotEmpty()) {
+                    // Empty text in place of a range is the input method taking letters out.
+                    if (text.isNotEmpty() || (event.text.isEmpty() && event.replacement != null)) {
                         sink.onEvent(if (text == event.text) event else event.copy(text = text))
                     }
                 }

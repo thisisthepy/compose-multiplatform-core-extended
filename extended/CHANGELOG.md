@@ -15,6 +15,14 @@ adds: the window modules, the design systems, the skiko scripts and the packagin
 
 ### Window modules (`org.thisisthepy.compose.window`)
 
+- **Fix.** Korean typed into a macOS window is whole from the first word (compose-rust#1291). The
+  input method tries an application out: it inserts a letter, asks where the caret went and
+  replaces the letter with the longer syllable. Both macOS windows answered that there was no caret
+  and dropped the range, so the first word came out as `ㅎㅏㄴ글`. They answer now with the text near
+  the field's caret (`WindowPlatform.setFieldText`), except for a password's, and a text event
+  carries the range it replaces (`WindowEvent.replacement`). Backspace goes to the input method
+  before the field. An accent picked by holding a key replaces the letter it is for.
+
 - **Fix.** `common` compiles as a module for the JVM alone (#441). `Win32Idc` is internal now, in
   place of the annotation that kept it out of an Objective-C header and that Kotlin accepts in
   common sources only; read a cursor's number from `CursorShape.win32Idc`.

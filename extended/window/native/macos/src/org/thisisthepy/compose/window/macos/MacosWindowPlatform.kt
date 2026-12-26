@@ -12,6 +12,7 @@ import kotlinx.cinterop.useContents
 import org.thisisthepy.compose.window.AccessibleElement
 import org.thisisthepy.compose.window.ContextMenuItem
 import org.thisisthepy.compose.window.DoubleClick
+import org.thisisthepy.compose.window.FieldText
 import org.thisisthepy.compose.window.FramePresentLog
 import org.thisisthepy.compose.window.FramePresentRecord
 import org.thisisthepy.compose.window.SystemTheme
@@ -393,6 +394,10 @@ class MacosWindowPlatform(
     override fun setImeSpot(x: Int, y: Int) {
         imeSpot = x to y
         window?.imeSpot = imeSpot
+    }
+
+    override fun setFieldText(field: FieldText?) {
+        window?.setFieldText(field)
     }
 
     override fun endComposition() {

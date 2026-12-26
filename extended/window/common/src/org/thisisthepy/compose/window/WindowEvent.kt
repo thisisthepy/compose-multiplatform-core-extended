@@ -48,7 +48,23 @@ data class WindowEvent(
             else -> PRIMARY_HELD
         }
 
+    /**
+     * What a [TEXT_COMMIT] or [TEXT_COMPOSE] replaces where the input method named a range, or
+     * null where its text goes in place of the marked text or the selection, as most does. Set
+     * with [REPLACES_TEXT] in [buttons], the start in [keyCode] and the length in [codePoint];
+     * [textEvent] writes it.
+     */
+    val replacement: TextReplacement?
+        get() = if ((kind == TEXT_COMMIT || kind == TEXT_COMPOSE) && buttons and REPLACES_TEXT != 0) {
+            TextReplacement(keyCode, codePoint)
+        } else {
+            null
+        }
+
     companion object {
+        /** Set in [buttons] of a text event that carries a [replacement]. */
+        const val REPLACES_TEXT = 1
+
         /** The [timeMillis] of an event the platform layer did not time; the scene times it on arrival. */
         const val TIME_UNKNOWN = 0L
 

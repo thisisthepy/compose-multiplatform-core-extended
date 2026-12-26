@@ -147,8 +147,8 @@ static int dxc_event_head;
 static int dxc_event_count;
 static pthread_mutex_t dxc_event_lock = PTHREAD_MUTEX_INITIALIZER;
 
-static void dxc_push_event(struct dxc_event event) {
-    pthread_mutex_lock(&dxc_event_lock);
+// With dxc_event_lock held.
+static void dxc_push_event_locked(struct dxc_event event) {
     if (dxc_event_count < DXC_EVENT_CAPACITY) {
         int slot = (dxc_event_head + dxc_event_count) % DXC_EVENT_CAPACITY;
         dxc_events[slot] = event;
@@ -160,6 +160,11 @@ static void dxc_push_event(struct dxc_event event) {
         dxc_events[dxc_event_head] = event;
         dxc_event_head = (dxc_event_head + 1) % DXC_EVENT_CAPACITY;
     }
+}
+
+static void dxc_push_event(struct dxc_event event) {
+    pthread_mutex_lock(&dxc_event_lock);
+    dxc_push_event_locked(event);
     pthread_mutex_unlock(&dxc_event_lock);
 }
 
@@ -502,6 +507,33 @@ int32_t dxc_native_poll_event(struct dxc_event *out) {
 // answer existed, with every consonant and vowel standing separately.
 static NSString *dxc_marked_text;
 
+// The focused field as the input method sees it: the text near its caret, where that text
+// starts in the field, what is selected, and where the marked text starts, in UTF-16 units. Nil
+// text with no field focused or with a password, which is not handed out.
+//
+// Written by the renderer after a frame (dxc_native_set_field_text) and, at once, by every edit
+// the input method makes: the Korean one inserts a letter and asks where the caret went before
+// the renderer has even read the event. The same rules as InputMethodDocument.kt, which the
+// Kotlin/Native window uses. Under dxc_event_lock, with the queue its edits are in.
+static NSString *dxc_field_text;
+static NSUInteger dxc_field_offset;
+static NSRange dxc_field_selection;
+static NSUInteger dxc_marked_at;
+
+/** [text] without the characters `printableText` takes out of finished text on the other side. */
+static NSString *dxc_without_controls(NSString *text) {
+    NSMutableString *kept = [NSMutableString stringWithCapacity:text.length];
+    for (NSUInteger index = 0; index < text.length; index++) {
+        unichar unit = [text characterAtIndex:index];
+        if (unit >= 0x20 && unit != 0x7F) [kept appendString:[text substringWithRange:NSMakeRange(index, 1)]];
+    }
+    return kept;
+}
+
+// Set in a text event's buttons when it replaces a range the input method named, whose start,
+// counted from the selection's, is in key_code and whose length is in code_point.
+#define DXC_REPLACES_TEXT 1
+
 // Whether the focused field is masked, a password (dxc_native_set_secure_text_input, #416):
 // secure event input is on, the input method held to ASCII-capable sources, and Cut and Copy
 // disabled while it is.
@@ -515,6 +547,9 @@ static BOOL dxc_in_key_down;
 // Whether the input method handed the key being handled back as a command, which is how it
 // says the key was not part of what it is composing.
 static BOOL dxc_command_during_key;
+// Whether the input method put text in, or marked some, for the key being handled.
+static BOOL dxc_text_during_key;
+#define DXC_BACKSPACE_KEY 0x33
 
 // `DXC_KEY_LOG=1`: a line for each key AppKit delivered, each text an input method
 // committed and each command it asked for, beside the lines the Kotlin side writes for
@@ -910,11 +945,18 @@ void dxc_native_set_cursor(int32_t shape) {
 // followed pulled it back. A key the input method keeps (the next letter, or an arrow
 // inside a Japanese conversion) is not the scene's at all. The same rule as
 // `keyIsLeftForScene` in MacKeys.kt.
+//
+// Backspace is always the input method's first. The Korean one may be composing with nothing
+// marked, by replacing the letters before the caret, and answers it by putting the shorter
+// syllable in place of the longer one; the scene deleting a letter as well would take two. One
+// it changed no text for is the scene's.
 - (void)keyDown:(NSEvent *)event {
     dxc_log_key(event, "down");
     BOOL to_input_method = (event.modifierFlags & NSEventModifierFlagCommand) == 0;
-    if (to_input_method && dxc_marked_text.length > 0) {
+    BOOL composing = dxc_marked_text.length > 0;
+    if (to_input_method && (composing || event.keyCode == DXC_BACKSPACE_KEY)) {
         dxc_command_during_key = NO;
+        dxc_text_during_key = NO;
         dxc_in_key_down = YES;
         BOOL handled = [self.inputContext handleEvent:event];
         dxc_in_key_down = NO;
@@ -922,7 +964,8 @@ void dxc_native_set_cursor(int32_t shape) {
             fprintf(stderr, "compose-rust key: composing key handled=%d command=%d\n",
                     handled ? 1 : 0, dxc_command_during_key ? 1 : 0);
         }
-        if (!handled || dxc_command_during_key) [self dxcSend:DXC_EVENT_KEY_DOWN event:event];
+        BOOL left = !handled || dxc_command_during_key || (!composing && !dxc_text_during_key);
+        if (left) [self dxcSend:DXC_EVENT_KEY_DOWN event:event];
         return;
     }
     [self dxcSend:DXC_EVENT_KEY_DOWN event:event];
@@ -1049,21 +1092,24 @@ void dxc_native_set_cursor(int32_t shape) {
 
 #pragma mark - NSTextInputClient
 
-// What the input method is building, if anything. Held as a range over the text it gave
-// us rather than over the field's contents, because the field is on the other side of the
-// boundary and answering for it would mean asking across on every keystroke.
+// What the input method is building, if anything, and where it is in the field; counted from
+// zero while no field is known.
 - (BOOL)hasMarkedText { return dxc_marked_text.length > 0; }
 - (NSRange)markedRange {
     return dxc_marked_text.length > 0 ?
-        NSMakeRange(0, dxc_marked_text.length) : NSMakeRange(NSNotFound, 0);
+        NSMakeRange(dxc_marked_at, dxc_marked_text.length) : NSMakeRange(NSNotFound, 0);
 }
-// Where the caret is, and "nowhere this client can say" when nothing is being composed.
+// Where the caret is in the field, or what it has selected.
 //
-// Said as not-found rather than as zero. Zero is a real place, and an input method told
-// the caret is at the start of a document it cannot read decides the client is not one it
-// can compose into: it stops marking and commits every letter on its own, which is what
-// this looked like with a zero here.
+// The real place. The Korean input method inserts its first letter, looks where the caret went,
+// and types every letter apart in a client whose caret did not move. With no field known this is
+// not-found rather than zero, because zero is a real place and would be a wrong one.
 - (NSRange)selectedRange {
+    pthread_mutex_lock(&dxc_event_lock);
+    BOOL known = dxc_field_text != nil;
+    NSRange selection = dxc_field_selection;
+    pthread_mutex_unlock(&dxc_event_lock);
+    if (known) return selection;
     return dxc_marked_text.length > 0 ?
         NSMakeRange(dxc_marked_text.length, 0) : NSMakeRange(NSNotFound, 0);
 }
@@ -1080,16 +1126,69 @@ void dxc_native_set_cursor(int32_t shape) {
     dxc_push_event(record);
 }
 
+// Sends text the input method put in or marked, naming the range it replaces where the input
+// method named one, and makes the same edit to the copy of the field kept here. The event and
+// the copy change under one lock: the renderer's own text for the field is taken only when the
+// queue holds no edit it has not seen.
+- (void)dxcPutText:(int32_t)kind string:(NSString *)text replacing:(NSRange)asked {
+    struct dxc_event record;
+    memset(&record, 0, sizeof record);
+    record.kind = kind;
+    const char *utf8 = text.UTF8String;
+    if (utf8 != NULL) strncpy(record.text, utf8, DXC_TEXT_BYTES - 1);
+    BOOL composes = kind == DXC_EVENT_TEXT_COMPOSE;
+    // A control character is taken out of finished text on the other side (`printableText`), so
+    // it is no part of the field.
+    NSString *shown = composes ? text : dxc_without_controls(text);
+
+    pthread_mutex_lock(&dxc_event_lock);
+    BOOL named = dxc_field_text != nil && dxc_marked_text.length == 0 &&
+        asked.location != NSNotFound && !NSEqualRanges(asked, dxc_field_selection) &&
+        asked.location >= dxc_field_offset &&
+        asked.location - dxc_field_offset <= dxc_field_text.length &&
+        asked.length <= dxc_field_text.length - (asked.location - dxc_field_offset);
+    // Nothing in place of a range is a deletion, and an empty composition ends one. Nothing
+    // anywhere else types nothing, and so does a control character.
+    BOOL types = shown.length > 0 || composes || (text.length == 0 && named);
+    NSUInteger marked_at = 0;
+    if (dxc_field_text != nil && types) {
+        NSRange replaced = dxc_field_selection;
+        if (dxc_marked_text.length > 0) {
+            replaced = NSMakeRange(dxc_marked_at, dxc_marked_text.length);
+        } else if (named) {
+            // Counted from the caret, so it names the same letters if this copy is behind.
+            replaced = asked;
+            record.buttons = DXC_REPLACES_TEXT;
+            record.key_code = (int32_t)((int64_t)asked.location - (int64_t)dxc_field_selection.location);
+            record.code_point = (int32_t)asked.length;
+        }
+        NSRange here = NSIntersectionRange(
+            NSMakeRange(replaced.location > dxc_field_offset ? replaced.location - dxc_field_offset : 0,
+                        replaced.length),
+            NSMakeRange(0, dxc_field_text.length));
+        if (here.length == 0) {
+            here.location = replaced.location > dxc_field_offset ?
+                MIN(replaced.location - dxc_field_offset, dxc_field_text.length) : 0;
+        }
+        dxc_field_text = [dxc_field_text stringByReplacingCharactersInRange:here withString:shown];
+        dxc_field_selection = NSMakeRange(replaced.location + shown.length, 0);
+        marked_at = replaced.location;
+    }
+    BOOL marks = composes && text.length > 0;
+    dxc_marked_text = marks ? [text copy] : nil;
+    dxc_marked_at = marks ? marked_at : 0;
+    if (types) dxc_push_event_locked(record);
+    pthread_mutex_unlock(&dxc_event_lock);
+    if (types) dxc_text_during_key = YES;
+}
+
 - (void)insertText:(id)string replacementRange:(NSRange)replacementRange {
     NSString *text = [string isKindOfClass:NSAttributedString.class] ?
         ((NSAttributedString *)string).string : (NSString *)string;
-    dxc_marked_text = nil;
     if (dxc_key_log()) {
         fprintf(stderr, "compose-rust key: insertText %s\n", dxc_visible(text).UTF8String);
     }
-    // Control characters are taken out on the other side, by `insertableText`, which the
-    // Kotlin/Native window calls too.
-    [self dxcSendText:DXC_EVENT_TEXT_COMMIT string:text];
+    [self dxcPutText:DXC_EVENT_TEXT_COMMIT string:text replacing:replacementRange];
 }
 
 - (void)setMarkedText:(id)string
@@ -1097,37 +1196,43 @@ void dxc_native_set_cursor(int32_t shape) {
      replacementRange:(NSRange)replacementRange {
     NSString *text = [string isKindOfClass:NSAttributedString.class] ?
         ((NSAttributedString *)string).string : (NSString *)string;
-    dxc_marked_text = text.length > 0 ? text : nil;
-    [self dxcSendText:DXC_EVENT_TEXT_COMPOSE string:text];
+    [self dxcPutText:DXC_EVENT_TEXT_COMPOSE string:text replacing:replacementRange];
 }
 
 // The reader backed out of what was being composed. An empty composition ends it without
 // putting anything in the field.
 - (void)unmarkText {
-    dxc_marked_text = nil;
-    [self dxcSendText:DXC_EVENT_TEXT_COMPOSE string:@""];
+    if (dxc_marked_text.length == 0) {
+        [self dxcSendText:DXC_EVENT_TEXT_COMPOSE string:@""];
+        return;
+    }
+    [self dxcPutText:DXC_EVENT_TEXT_COMPOSE string:@"" replacing:NSMakeRange(NSNotFound, 0)];
 }
 
-// What is being composed, when asked for it back.
+// The field's text, when asked for it back: what is near the caret, and what is being composed.
 //
-// Only the marked text. The field's own contents are on the other side of the boundary
-// and answering for them would mean asking across on every keystroke, which is the cost
-// the whole arrangement is avoiding. An input method that wants more than it is composing
-// is asking about text it did not write.
+// The Korean input method reads the letter it inserted before it replaces it with the longer
+// syllable, and types the next letter apart where it cannot. With no field known, only the
+// marked text is answered with.
 - (NSAttributedString *)attributedSubstringForProposedRange:(NSRange)range
                                                 actualRange:(NSRangePointer)actualRange {
-    if (dxc_marked_text == nil) {
+    pthread_mutex_lock(&dxc_event_lock);
+    NSString *known = dxc_field_text != nil ? dxc_field_text : dxc_marked_text;
+    NSUInteger offset = dxc_field_text != nil ? dxc_field_offset : 0;
+    pthread_mutex_unlock(&dxc_event_lock);
+    if (known == nil || range.location == NSNotFound) {
         return nil;
     }
-    NSRange available = NSMakeRange(0, dxc_marked_text.length);
-    NSRange wanted = NSIntersectionRange(range, available);
+    range.length = MIN(range.length, (NSUInteger)NSIntegerMax - range.location);
+    NSRange wanted = NSIntersectionRange(range, NSMakeRange(offset, known.length));
     if (wanted.length == 0) {
         return nil;
     }
     if (actualRange != NULL) {
         *actualRange = wanted;
     }
-    return [[NSAttributedString alloc] initWithString:[dxc_marked_text substringWithRange:wanted]];
+    return [[NSAttributedString alloc]
+        initWithString:[known substringWithRange:NSMakeRange(wanted.location - offset, wanted.length)]];
 }
 
 - (NSUInteger)characterIndexForPoint:(NSPoint)point { return NSNotFound; }
@@ -1934,6 +2039,38 @@ void dxc_native_window_begin_drag(int32_t edge) {
 void dxc_native_set_ime_spot(float x, float y) {
     dxc_ime_spot_x = x;
     dxc_ime_spot_y = y;
+}
+
+/**
+ * Says what the focused field holds near its caret: length bytes of UTF-8 at text, which start
+ * offset UTF-16 units into the field, the selection's two ends, and where the marked text
+ * starts, or -1. A null text says no field is focused, or a password. Not taken while the queue
+ * holds text the renderer has not read: the copy kept here has that text already, and this does
+ * not. The renderer says it again after the frame that shows it.
+ */
+void dxc_native_set_field_text(const char *text, int32_t length, int32_t offset,
+                               int32_t selection_start, int32_t selection_end, int32_t marked_at) {
+    NSString *field = text == NULL ? nil :
+        [[NSString alloc] initWithBytes:text length:(NSUInteger)length encoding:NSUTF8StringEncoding];
+    pthread_mutex_lock(&dxc_event_lock);
+    BOOL behind = NO;
+    for (int index = 0; field != nil && index < dxc_event_count; index++) {
+        int32_t kind = dxc_events[(dxc_event_head + index) % DXC_EVENT_CAPACITY].kind;
+        if (kind == DXC_EVENT_TEXT_COMMIT || kind == DXC_EVENT_TEXT_COMPOSE) behind = YES;
+    }
+    if (!behind) {
+        dxc_field_text = field;
+        dxc_field_offset = field != nil ? (NSUInteger)offset : 0;
+        dxc_field_selection = field != nil ?
+            NSMakeRange((NSUInteger)selection_start, (NSUInteger)(selection_end - selection_start)) :
+            NSMakeRange(NSNotFound, 0);
+        if (field == nil) {
+            dxc_marked_at = 0;
+        } else if (marked_at >= 0) {
+            dxc_marked_at = (NSUInteger)marked_at;
+        }
+    }
+    pthread_mutex_unlock(&dxc_event_lock);
 }
 
 /**

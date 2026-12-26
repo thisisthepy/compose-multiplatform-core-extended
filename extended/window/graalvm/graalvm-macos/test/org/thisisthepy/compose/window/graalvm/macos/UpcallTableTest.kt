@@ -2,7 +2,9 @@ package org.thisisthepy.compose.window.graalvm.macos
 
 import org.thisisthepy.compose.window.ContextMenuItem
 import org.thisisthepy.compose.window.EditMenuId
+import org.thisisthepy.compose.window.TextReplacement
 import org.thisisthepy.compose.window.WindowEvent
+import org.thisisthepy.compose.window.textEvent
 import org.thisisthepy.compose.window.WindowListener
 import org.thisisthepy.compose.window.WindowPlatform
 import kotlin.test.Test
@@ -93,6 +95,16 @@ class UpcallTableTest {
         val composed = WindowEvent(WindowEvent.TEXT_COMMIT, 0f, 0f, 0, 0, 0, 0, "한글")
         AppKitWindowPlatform.deliver(composed, recorder)
         assertEquals("한글", recorder.events.last().text)
+    }
+
+    @Test
+    fun empty_text_in_place_of_a_range_is_passed_on_and_empty_text_alone_is_not() {
+        val recorder = Recorder()
+        AppKitWindowPlatform.deliver(textEvent(WindowEvent.TEXT_COMMIT, "", null), recorder)
+        assertTrue(recorder.events.isEmpty())
+        val taken = textEvent(WindowEvent.TEXT_COMMIT, "", TextReplacement(-1, 1))
+        AppKitWindowPlatform.deliver(taken, recorder)
+        assertEquals(listOf(taken), recorder.events, "the input method takes a letter out")
     }
 
     @Test

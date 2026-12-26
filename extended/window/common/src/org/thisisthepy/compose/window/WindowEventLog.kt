@@ -40,6 +40,9 @@ class WindowEventLog {
         return true
     }
 
+    /** Whether nothing heard is waiting to be taken. */
+    val isEmpty: Boolean get() = heard.isEmpty()
+
     /** Writes down one thing the window heard, in the order it arrived. */
     fun heard(event: WindowEvent) {
         heard.add(event)
