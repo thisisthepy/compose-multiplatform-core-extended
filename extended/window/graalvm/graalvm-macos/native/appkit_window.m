@@ -790,6 +790,10 @@ void dxc_native_set_cursor(int32_t shape) {
 static void dxc_system_moves_window(NSWindow *window, NSEvent *down) { [window performWindowDragWithEvent:down]; }
 static void (*dxc_move_window)(NSWindow *window, NSEvent *down) = dxc_system_moves_window;
 
+/** Where the pointer is on the screen. A variable so that the window's test can place it. */
+static NSPoint dxc_system_pointer(void) { return NSEvent.mouseLocation; }
+static NSPoint (*dxc_pointer_on_screen)(void) = dxc_system_pointer;
+
 @implementation DxcView
 
 - (BOOL)acceptsFirstResponder { return YES; }
@@ -938,7 +942,7 @@ static void (*dxc_move_window)(NSWindow *window, NSEvent *down) = dxc_system_mov
     record.time_millis = (int64_t)(NSProcessInfo.processInfo.systemUptime * 1000.0);
     dxc_push_event(record);
 
-    NSPoint pointer = NSEvent.mouseLocation;
+    NSPoint pointer = dxc_pointer_on_screen();
     NSPoint origin = window.frame.origin;
     NSPoint moved = NSMakePoint(origin.x + pointer.x - _pressOnScreen.x, origin.y + pointer.y - _pressOnScreen.y);
     if (!NSEqualPoints(moved, origin)) [window setFrameOrigin:moved];

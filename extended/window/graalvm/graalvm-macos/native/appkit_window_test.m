@@ -285,6 +285,11 @@ static void count_move(NSWindow *window, NSEvent *down) {
           "the system is given a press in the window it moves");
 }
 
+// Where the test says the pointer is. The real one may be in the menu bar, where the system lets
+// no window go.
+static NSPoint test_pointer;
+static NSPoint pointer_of_test(void) { return test_pointer; }
+
 static NSEvent *primary(NSEventType type, NSWindow *window, NSPoint at, NSEventModifierFlags flags) {
     return [NSEvent mouseEventWithType:type location:at modifierFlags:flags
                              timestamp:NSProcessInfo.processInfo.systemUptime
@@ -330,13 +335,15 @@ static void check_title_bar_press(NSWindow *window, void *view_pointer) {
 
     [view mouseDown:down];
     dxc_native_window_begin_drag(0);
-    NSPoint pointer = NSEvent.mouseLocation;
+    NSPoint pressed = [window convertPointToScreen:at];
+    test_pointer = NSMakePoint(pressed.x + 12, pressed.y - 9);
+    dxc_pointer_on_screen = pointer_of_test;
     [view mouseDragged:drag];
     CHECK(moves_begun == 1, "the drag began %d move(s)", moves_begun);
     NSPoint press = [window convertPointToScreen:at];
-    CHECK(fabs(press.x - pointer.x) < 1 && fabs(press.y - pointer.y) < 1,
+    CHECK(fabs(press.x - test_pointer.x) < 1 && fabs(press.y - test_pointer.y) < 1,
           "the pressed point is not under the pointer: %.0f, %.0f against %.0f, %.0f",
-          press.x, press.y, pointer.x, pointer.y);
+          press.x, press.y, test_pointer.x, test_pointer.y);
     CHECK(NSEqualPoints(moved_from, window.frame.origin), "the window was moved after the system took it");
     CHECK(queued(DXC_EVENT_POINTER_UP) == 1, "the scene does not hear that the press ended");
     [view mouseDragged:drag];
@@ -350,6 +357,7 @@ static void check_title_bar_press(NSWindow *window, void *view_pointer) {
     queued(0);
     [window setFrame:frame display:NO];
     dxc_move_window = dxc_system_moves_window;
+    dxc_pointer_on_screen = dxc_system_pointer;
 }
 
 static void check_event_time(NSWindow *window, void *view_pointer) {
