@@ -15,6 +15,11 @@ adds: the window modules, the design systems, the skiko scripts and the packagin
 
 ### Window modules (`org.thisisthepy.compose.window`)
 
+- **Changed.** The Kotlin/Native macOS window asks the system for the program's file as the first
+  window opens, from a worker thread, so the code its first frame needs is not read page by page on
+  the main thread (compose-rust#1250). It helps where the file is not in memory yet, such as the
+  first start after a restart or an installation.
+
 - **Fix.** Screen readers on Windows, Linux and macOS hear which option an editable combobox points
   at. The windows matched the option by the combobox's value, which in an editable one is what was
   typed; they now follow its id, `AccessibleElement.activeOptionId`. `struct dxc_element` ends in

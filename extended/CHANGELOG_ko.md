@@ -14,6 +14,10 @@
 
 ### 창 모듈 (`org.thisisthepy.compose.window`)
 
+- **변경.** Kotlin/Native macOS 창은 첫 창을 열 때 작업 스레드에서 프로그램 파일을 미리 읽어 달라고
+  시스템에 요청합니다. 첫 프레임에 필요한 코드를 주 스레드가 한 쪽씩 읽지 않게 하려는 것입니다
+  (compose-rust#1250). 다시 켠 뒤나 설치한 뒤의 첫 실행처럼 파일이 아직 메모리에 없을 때 도움이 됩니다.
+
 - **수정.** Windows, Linux, macOS 의 화면 읽기 프로그램이 편집할 수 있는 콤보박스가 가리키는 선택지를
   읽습니다. 창이 콤보박스의 값으로 선택지를 찾았는데, 편집할 수 있는 콤보박스의 값은 입력한 글자입니다.
   이제 선택지의 id 인 `AccessibleElement.activeOptionId` 를 따릅니다. `struct dxc_element` 는 끝에

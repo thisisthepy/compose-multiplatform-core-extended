@@ -29,6 +29,8 @@ internal object MacosProcess {
     fun install() {
         if (installed) return
         installed = true
+        // First, so the file is on its way while AppKit makes the window.
+        ProgramReadAhead.start()
         val app = NSApplication.sharedApplication()
         // A process that is not a bundled application starts with a policy under which none of
         // its windows can become key. The windows are the application's face, so it is regular.
