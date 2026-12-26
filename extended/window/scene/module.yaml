@@ -59,6 +59,14 @@ settings:
       - -module-name
       - org.thisisthepy.compose.window:scene
 
+# The JVM compiler does not have this argument, so only the Kotlin/Native targets get it.
+settings@native:
+  kotlin:
+    freeCompilerArgs:
+      - -module-name
+      - org.thisisthepy.compose.window:scene
+      - -Xshort-module-name=window-scene
+
 test-settings:
   kotlin:
     freeCompilerArgs:

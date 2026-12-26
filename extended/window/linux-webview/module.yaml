@@ -30,6 +30,7 @@ settings:
     freeCompilerArgs:
       - -module-name
       - org.thisisthepy.compose.window:linux-webview
+      - -Xshort-module-name=window-linux-webview
     optIns:
       - kotlinx.cinterop.ExperimentalForeignApi
 

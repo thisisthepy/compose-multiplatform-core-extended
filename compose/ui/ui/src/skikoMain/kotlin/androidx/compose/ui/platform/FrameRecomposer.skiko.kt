@@ -23,6 +23,8 @@ import androidx.compose.runtime.Recomposer
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.internal.getCurrentThreadId
+import androidx.compose.ui.scene.SceneFramePhase
+import androidx.compose.ui.scene.SceneFramePhases
 import androidx.compose.ui.util.trace
 import kotlin.coroutines.ContinuationInterceptor
 import kotlin.coroutines.CoroutineContext
@@ -144,9 +146,11 @@ class FrameRecomposer(
      */
     fun performFrame(frameTimeNanos: Long) {
         postponeFrameInvalidation {
-            performFrameDispatch()
+            SceneFramePhases.run(SceneFramePhase.Compose) {
+                performFrameDispatch()
 
-            frameClock.sendFrame(frameTimeNanos)
+                frameClock.sendFrame(frameTimeNanos)
+            }
         }
         if (frameClock.hasAwaiters) {
             invalidate()

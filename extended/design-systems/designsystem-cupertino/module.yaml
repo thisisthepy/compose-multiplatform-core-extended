@@ -48,6 +48,7 @@ settings@native:
     freeCompilerArgs:
       - -module-name
       - org.thisisthepy.compose.designsystem:designsystem-cupertino
+      - -Xshort-module-name=designsystem-cupertino
 
 test-settings@native:
   kotlin:

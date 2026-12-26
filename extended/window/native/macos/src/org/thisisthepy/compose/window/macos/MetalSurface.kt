@@ -20,6 +20,8 @@ import org.jetbrains.skia.DirectContext
 import org.jetbrains.skia.Surface
 import org.jetbrains.skia.SurfaceColorFormat
 import org.jetbrains.skia.SurfaceOrigin
+import org.thisisthepy.compose.window.scene.WindowStep
+import org.thisisthepy.compose.window.scene.WindowSteps
 import platform.CoreGraphics.CGSizeMake
 import platform.Metal.MTLCreateSystemDefaultDevice
 import platform.Metal.MTLPixelFormatBGRA8Unorm
@@ -50,12 +52,13 @@ import platform.posix.dlsym
 class MetalSurface {
     internal val device = requireNotNull(MTLCreateSystemDefaultDevice()) {
         "this machine has no Metal device; the renderer draws with Metal on this platform"
-    }
+    }.also { WindowSteps.finished(WindowStep.GpuDevice) }
     internal val queue = requireNotNull(device.newCommandQueue()) {
         "the Metal device would not give a command queue"
-    }
+    }.also { WindowSteps.finished(WindowStep.GpuQueue) }
     internal val context = DirectContext.makeMetal(device.objcPtr(), queue.objcPtr()).apply {
         resourceCacheLimit = defaultSkiaCacheLimitBytes()
+        WindowSteps.finished(WindowStep.GpuContext)
     }
 
     /** What Metal has allocated for this device, in bytes, for measuring. */

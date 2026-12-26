@@ -62,6 +62,7 @@ settings@native:
     freeCompilerArgs:
       - -module-name
       - org.thisisthepy.compose.designsystem:designsystem-liquid-glass
+      - -Xshort-module-name=designsystem-liquid-glass
 
 test-settings@native:
   kotlin:

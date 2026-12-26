@@ -33,6 +33,7 @@ settings@native:
     freeCompilerArgs:
       - -module-name
       - org.thisisthepy.compose.designsystem:designsystem
+      - -Xshort-module-name=designsystem
 
 test-settings@native:
   kotlin:

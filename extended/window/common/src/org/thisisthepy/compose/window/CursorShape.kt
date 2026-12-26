@@ -1,5 +1,3 @@
-@file:OptIn(kotlin.experimental.ExperimentalObjCRefinement::class)
-
 package org.thisisthepy.compose.window
 
 /**
@@ -60,11 +58,11 @@ enum class CursorShape(val win32Idc: Int, val x11Font: Int, val appKit: AppKitCu
  * The system cursors Windows has (`IDC_*` in winuser.h, by number, so this names no Windows
  * header). 0 is no cursor: the pointer is hidden.
  *
- * Kept out of the Objective-C header of an Apple framework, which has no use for it and where
- * clang cannot read the constant HELP (fork-train-24, 46568305625).
+ * Internal, so it stays out of the Objective-C header of an Apple framework, where clang cannot
+ * read the constant HELP (fork-train-24, 46568305625). An annotation that hides it would not
+ * compile in a module built for the JVM alone (#441). [CursorShape.win32Idc] has the numbers.
  */
-@kotlin.native.HiddenFromObjC
-object Win32Idc {
+internal object Win32Idc {
     const val ARROW = 32512
     const val IBEAM = 32513
     const val WAIT = 32514

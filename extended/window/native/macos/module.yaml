@@ -38,6 +38,7 @@ settings:
     freeCompilerArgs:
       - -module-name
       - org.thisisthepy.compose.window:native-macos
+      - -Xshort-module-name=window-native-macos
       - -Xklib-duplicated-unique-name-strategy=allow-first-with-warning
     optIns:
       - kotlinx.cinterop.ExperimentalForeignApi

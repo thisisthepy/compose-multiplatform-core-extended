@@ -10,17 +10,21 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.time.TimeSource
 import platform.AppKit.NSApplication
+import platform.CoreGraphics.CGSizeMake
 import platform.Foundation.NSDate
 import platform.Foundation.NSDefaultRunLoopMode
 import platform.Foundation.NSRunLoop
@@ -71,6 +75,29 @@ class AccessibilityDeltaTest {
             pump.invalidate()
             // Taken off the screen rather than closed, as FrameTimeTest does: a closed window
             // releases itself.
+            window.window.orderOut(null)
+        }
+    }
+
+    @Test
+    fun nfr9_a_frame_of_a_resize_tells_a_listening_reader_where_things_are() {
+        NSApplication.sharedApplication()
+        val window = MacosWindow(name = "a11y resize", width = 200, height = 120)
+        val pump = NSTimer.timerWithTimeInterval(1.0 / 60.0, repeats = true) { _: NSTimer? -> window.pumpHost(0) }
+        fun width() = window.reader.all.firstOrNull { it.element.label == "Fills" }?.element?.width
+        try {
+            window.setContent { Box(Modifier.fillMaxSize().semantics { contentDescription = "Fills" }) }
+            NSRunLoop.mainRunLoop.addTimer(pump, NSRunLoopCommonModes)
+            window.window.contentView?.accessibilityChildren()
+            runFor(WARM_UP_SECONDS)
+            assertEquals(200f, width(), "the reader was never told about the box")
+
+            // AppKit asks for the frame itself, with no turn of the loop before or after it.
+            window.window.setContentSize(CGSizeMake(320.0, 120.0))
+            window.window.displayIfNeeded()
+            assertEquals(320f, width(), "the reader still has the box as wide as it was before the resize")
+        } finally {
+            pump.invalidate()
             window.window.orderOut(null)
         }
     }

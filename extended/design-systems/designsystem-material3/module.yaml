@@ -42,6 +42,7 @@ settings@native:
     freeCompilerArgs:
       - -module-name
       - org.thisisthepy.compose.designsystem:designsystem-material3
+      - -Xshort-module-name=designsystem-material3
 
 test-settings@native:
   kotlin:

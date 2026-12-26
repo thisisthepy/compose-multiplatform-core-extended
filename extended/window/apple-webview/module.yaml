@@ -27,6 +27,7 @@ settings:
     freeCompilerArgs:
       - -module-name
       - org.thisisthepy.compose.window:apple-webview
+      - -Xshort-module-name=window-apple-webview
     optIns:
       - kotlinx.cinterop.ExperimentalForeignApi
       - kotlinx.cinterop.BetaInteropApi

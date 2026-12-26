@@ -41,6 +41,8 @@ import org.thisisthepy.compose.window.WindowEvent
 import org.thisisthepy.compose.window.WindowMeasurement
 import org.thisisthepy.compose.window.macosCornerRadius
 import org.thisisthepy.compose.window.scene.ComposeWindowHost
+import org.thisisthepy.compose.window.scene.WindowStep
+import org.thisisthepy.compose.window.scene.WindowSteps
 import platform.AppKit.NSAllRomanInputSourcesLocaleIdentifier
 import platform.AppKit.NSApplication
 import platform.AppKit.NSBackingStoreBuffered
@@ -453,6 +455,10 @@ class MacosWindow(
         }
     }
 
+    init {
+        WindowSteps.finished(WindowStep.WindowMade)
+    }
+
     private val backdrop = object : NSVisualEffectView(contentBounds(width, height)) {
         override fun accessibilityRole(): String? = MacosAx.GROUP
         override fun isAccessibilityElement(): Boolean = true
@@ -658,6 +664,10 @@ class MacosWindow(
             }
             if (drew) {
                 frameDrawn()
+                // The clock's frames tell a reader what they changed (ComposeWindowHost.drawFrame).
+                // This one is not the clock's, and after the last step of a resize no other may
+                // follow, which left a reader with the places things had before it.
+                host?.describeForReaders()
                 onFrameDrawn?.invoke(measured.width, measured.height)
             }
         }
@@ -1006,6 +1016,7 @@ class MacosWindow(
         }
         view.registerForDraggedTypes(listOf(NSFilenamesPboardType))
         measureCaption()
+        WindowSteps.finished(WindowStep.WindowShown)
     }
 
     private fun placeWindow() {

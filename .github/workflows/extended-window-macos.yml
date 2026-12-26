@@ -214,6 +214,20 @@ jobs:
           fi
           ./kotlin test -p macosArm64 -m macos
 
+      # The first window of a process pays what later ones do not (compose-rust#1250: seconds on
+      # this runner, 47 ms for the second), so its steps are timed in a new process that opens no
+      # other window first. Three processes, because the system may keep what the first one made.
+      - name: What the first window of a process spends its time on
+        run: |
+          set -euo pipefail
+          kexe="$(find build/tasks -type f -name '*.kexe' -path '*/_macos_linkMacosArm64Test*/*' | head -1)"
+          [ -n "$kexe" ] || { echo "::error::no macos test .kexe under build/tasks"; find build/tasks -name '*.kexe'; exit 1; }
+          for run in 1 2 3; do
+            "$kexe" --ktest_filter='*WindowStepsTest*' > steps.log 2>&1 || { cat steps.log; exit 1; }
+            grep 'window steps, first window' steps.log || { cat steps.log; echo "::error::the steps were not printed"; exit 1; }
+            grep 'window steps, second window' steps.log
+          done | tee -a "$GITHUB_STEP_SUMMARY"
+
       - name: What the test link was given (on failure)
         if: failure()
         run: |

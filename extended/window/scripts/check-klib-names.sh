@@ -7,6 +7,12 @@
 # module with a Kotlin/Native platform passes `-module-name` with its Maven coordinates,
 # for both main and test code.
 #
+# That name has a `:` in it, which no Objective-C name can. A framework or an iOS application
+# whose public Kotlin mentions one of our types gets the type in its generated header under the
+# klib's short name, or under the unique name when there is none, and then the header does not
+# compile. So each module gives a short name as well (`-Xshort-module-name`), and the design
+# systems, which take their names the same way, are checked for it too.
+#
 # With `--built <dir>` it also reads the manifests Amper wrote under <dir>/build and fails
 # if any window klib still carries a bare directory name.
 set -euo pipefail
@@ -27,7 +33,20 @@ while IFS= read -r yaml; do
       status=1
     fi
   done
+  if ! grep -Eq -- "^ *- *-Xshort-module-name=window-$artifact *\$" "$yaml"; then
+    echo "${yaml#$root/}: missing '-Xshort-module-name=window-$artifact' in kotlin.freeCompilerArgs" >&2
+    status=1
+  fi
 done < <(find "$root" -name module.yaml -not -path '*/build/*' | sort)
+
+for yaml in "$root"/../design-systems/designsystem*/module.yaml; do
+  [[ -f "$yaml" ]] || continue
+  module="$(basename "$(dirname "$yaml")")"
+  if ! grep -Eq -- "^ *- *-Xshort-module-name=$module *\$" "$yaml"; then
+    echo "design-systems/$module/module.yaml: missing '-Xshort-module-name=$module' in kotlin.freeCompilerArgs" >&2
+    status=1
+  fi
+done
 
 if [[ "${1:-}" == "--built" ]]; then
   found=0
@@ -36,14 +55,23 @@ if [[ "${1:-}" == "--built" ]]; then
   while IFS= read -r klib; do
     found=1
     if [[ -d "$klib" ]]; then
-      name="$(sed -n 's/^unique_name=//p' "$klib/default/manifest")"
+      manifest="$(cat "$klib/default/manifest")"
     else
       # Python, not unzip: the windows runners have no unzip.
-      name="$("$python" -I -c 'import sys, zipfile; sys.stdout.write(zipfile.ZipFile(sys.argv[1]).read("default/manifest").decode())' "$klib" | sed -n 's/^unique_name=//p')"
+      manifest="$("$python" -I -c 'import sys, zipfile; sys.stdout.write(zipfile.ZipFile(sys.argv[1]).read("default/manifest").decode())' "$klib")"
     fi
+    name="$(sed -n 's/^unique_name=//p' <<<"$manifest")"
+    short="$(sed -n 's/^short_name=//p' <<<"$manifest")"
     name="${name//\\/}" # the manifest is a properties file, so ':' is written as '\:'
     case "$name" in
-      org.thisisthepy.compose.window:*) echo "ok: $name (${klib#$root/})" ;;
+      org.thisisthepy.compose.window:*-test) echo "ok: $name (${klib#$root/})" ;;
+      org.thisisthepy.compose.window:*)
+        if [[ -n "$short" && "$short" != *:* ]]; then
+          echo "ok: $name, short name $short (${klib#$root/})"
+        else
+          echo "${klib#$root/}: $name has no short_name an Objective-C header can use" >&2
+          status=1
+        fi ;;
       *) case "$klib" in
            */_common_compile*|*/_macos_compile*|*/_linux_compile*)
              echo "${klib#$root/}: unique_name=$name is not globally unique" >&2

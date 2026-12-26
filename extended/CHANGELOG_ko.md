@@ -19,6 +19,26 @@
   때가 가끔 있었습니다 (compose-rust#1175). 문서에 없는 Windows 기능을 실행할 때 찾아 씁니다. 그
   기능이 없거나 Windows 10 이면 전과 같이 그리고, 이유를 로그에 남깁니다.
 
+- **수정.** `common` 을 JVM 전용 모듈로도 컴파일할 수 있습니다 (#441). `Win32Idc` 를 Objective-C 헤더에서
+  빼던 주석은 Kotlin 이 공통 소스에서만 받으므로, 주석 대신 `internal` 로 바꿨습니다. 커서 번호는
+  `CursorShape.win32Idc` 로 읽습니다.
+
+- **수정.** 창 모듈과 디자인 시스템의 모든 klib에 짧은 이름을 줍니다(`window-common`,
+  `window-apple-webview`, `designsystem-cupertino`). 짧은 이름이 없으면, 공개 Kotlin에 이 형식이 나오는
+  iOS 앱이나 프레임워크의 Objective-C 헤더에 Maven 좌표가 콜론까지 그대로 들어가 컴파일되지
+  않았습니다 (compose-rust#1233).
+
+- **수정.** Kotlin/Native macOS 창이 창 크기를 끌어서 바꾼 마지막 프레임 뒤에도 화면 낭독기에 위치를
+  알립니다. 지금까지는 디스플레이 시계가 그린 프레임만 알려서, 그 뒤로 그리는 것이 없으면 낭독기에
+  옛 위치가 남았습니다 (compose-rust#1148).
+
+- **기능.** `WindowSteps.listener`(`org.thisisthepy.compose.window.scene`)가 창의 첫 프레임이 화면에 나올 때까지
+  끝난 단계를 하나씩 받습니다. GPU 장치와 큐와 컨텍스트, 창, 장면, 드로어블, 그리기, Skia 의 flush, GPU 완료,
+  화면에 넘기기입니다. GPU, 창, 드로어블, 스케줄 단계는 Kotlin/Native macOS 창만 알립니다 (compose-rust#1250).
+- **기능.** `SceneFramePhases.listener`(`androidx.compose.ui.scene`, 내부 API)가 프레임의 각 단계가 언제
+  시작하고 끝나는지 받습니다. 단계는 재구성, 레이아웃, 그리기이고, 데스크톱 창에서는 버퍼를 화면에 넘기는
+  단계도 있습니다. iOS 와 웹을 포함해 툴킷이 그리는 모든 창에서 동작합니다 (compose-rust#1146).
+
 - **수정.** GraalVM macOS 창도 Kotlin/Native 창처럼 전체 화면에서 빈 툴바를 숨깁니다. 그래서 내용 위를
   덮는 불투명한 띠가 생기지 않습니다. 전체 화면이 끝나거나 들어가지 못할 때까지 제목 표시줄이 없다고
   알립니다 (compose-rust#1170).

@@ -39,6 +39,7 @@ settings@native:
     freeCompilerArgs:
       - -module-name
       - org.thisisthepy.compose.designsystem:designsystem-adaptive
+      - -Xshort-module-name=designsystem-adaptive
 
 test-settings@native:
   kotlin:

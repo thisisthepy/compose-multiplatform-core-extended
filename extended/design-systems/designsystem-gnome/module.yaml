@@ -36,6 +36,7 @@ settings@native:
     freeCompilerArgs:
       - -module-name
       - org.thisisthepy.compose.designsystem:designsystem-gnome
+      - -Xshort-module-name=designsystem-gnome
 
 test-settings@native:
   kotlin:

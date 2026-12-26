@@ -33,6 +33,14 @@ settings:
       - -module-name
       - org.thisisthepy.compose.window:common
 
+# The JVM compiler does not have this argument, so only the Kotlin/Native targets get it.
+settings@native:
+  kotlin:
+    freeCompilerArgs:
+      - -module-name
+      - org.thisisthepy.compose.window:common
+      - -Xshort-module-name=window-common
+
 # Tests compile into a klib of their own that links against the main one, so it needs a
 # unique_name of its own too.
 test-settings:

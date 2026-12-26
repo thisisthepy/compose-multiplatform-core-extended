@@ -96,6 +96,12 @@ jobs:
           .\kotlin.bat test -m common
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      # A consumer that needs only the JVM builds it that way (#441).
+      - name: Build and test it as a module for the JVM alone
+        if: runner.os == 'Linux'
+        working-directory: extended/window
+        run: ./scripts/check-common-jvm-only.sh
+
       - name: Show build logs on failure
         if: failure() && runner.os != 'Windows'
         working-directory: extended/window

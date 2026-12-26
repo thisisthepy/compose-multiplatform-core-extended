@@ -40,6 +40,9 @@ jobs:
           - name: Embedder main dispatcher
             task: :compose:ui:ui:desktopTest
             filter: '*AwtFreeMainDispatcherTest*'
+          - name: Scene frame phases
+            task: :compose:ui:ui:desktopTest
+            filter: '*SceneFramePhasesTest*'
           - name: CSS half-leading
             task: :compose:ui:ui-skiko:desktopTest
             filter: 'androidx.compose.ui.text.SkikoParagraphTest.cssHalfLeading_keptWhenLineHeightLessOrEqualFontSize'

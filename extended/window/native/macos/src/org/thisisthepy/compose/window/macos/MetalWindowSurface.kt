@@ -1,10 +1,13 @@
 @file:OptIn(
+    androidx.compose.ui.InternalComposeUiApi::class,
     kotlinx.cinterop.ExperimentalForeignApi::class,
     kotlinx.cinterop.BetaInteropApi::class,
 )
 
 package org.thisisthepy.compose.window.macos
 
+import androidx.compose.ui.scene.SceneFramePhase
+import androidx.compose.ui.scene.SceneFramePhases
 import kotlinx.cinterop.autoreleasepool
 import kotlinx.cinterop.objcPtr
 import org.jetbrains.skia.BackendRenderTarget
@@ -16,6 +19,8 @@ import org.jetbrains.skia.SurfaceOrigin
 import org.jetbrains.skia.SurfaceProps
 import org.thisisthepy.compose.window.WindowPlatform
 import org.thisisthepy.compose.window.scene.FrameTarget
+import org.thisisthepy.compose.window.scene.WindowStep
+import org.thisisthepy.compose.window.scene.WindowSteps
 import org.thisisthepy.compose.window.scene.WindowSurface
 
 /**
@@ -41,6 +46,7 @@ class MetalWindowSurface(private val window: MacosWindow) : WindowSurface {
         val drawableWidth = MetalSurface.roundUp(width)
         val drawableHeight = MetalSurface.roundUp(height)
         val drawable = metal.nextDrawable() ?: return null
+        WindowSteps.finished(WindowStep.DrawableTaken)
         val texture = MetalSurface.sendForObject(drawable, MetalSurface.TEXTURE) ?: return null
         val target = BackendRenderTarget.makeMetal(drawableWidth, drawableHeight, texture.rawValue)
         val surface = Surface.makeFromBackendRenderTarget(
@@ -70,14 +76,17 @@ class MetalWindowSurface(private val window: MacosWindow) : WindowSurface {
                 try {
                     metal.overlay?.invoke(surface.canvas, width, height)
                     surface.canvas.restore()
-                    surface.flushAndSubmit()
+                    SceneFramePhases.run(SceneFramePhase.Draw) { surface.flushAndSubmit() }
                     rendered = handed.elapsedNow().inWholeNanoseconds
-                    val commands = metal.queue.commandBuffer()
-                    if (commands != null) {
-                        commands.commit()
-                        commands.waitUntilScheduled()
+                    SceneFramePhases.run(SceneFramePhase.Present) {
+                        val commands = metal.queue.commandBuffer()
+                        if (commands != null) {
+                            commands.commit()
+                            commands.waitUntilScheduled()
+                        }
+                        WindowSteps.finished(WindowStep.Scheduled)
+                        MetalSurface.sendForNothing(drawable, MetalSurface.PRESENT)
                     }
-                    MetalSurface.sendForNothing(drawable, MetalSurface.PRESENT)
                 } finally {
                     surface.close()
                     target.close()

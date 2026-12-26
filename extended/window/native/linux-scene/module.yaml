@@ -80,6 +80,7 @@ settings:
     freeCompilerArgs:
       - -module-name
       - org.thisisthepy.compose.window:native-linux-scene
+      - -Xshort-module-name=window-native-linux-scene
       - -Xklib-duplicated-unique-name-strategy=allow-first-with-warning
     optIns:
       - kotlinx.cinterop.ExperimentalForeignApi

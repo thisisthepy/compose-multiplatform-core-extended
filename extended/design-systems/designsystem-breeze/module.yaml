@@ -34,6 +34,7 @@ settings@native:
     freeCompilerArgs:
       - -module-name
       - org.thisisthepy.compose.designsystem:designsystem-breeze
+      - -Xshort-module-name=designsystem-breeze
 
 test-settings@native:
   kotlin:

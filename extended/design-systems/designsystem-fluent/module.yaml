@@ -38,6 +38,7 @@ settings@native:
     freeCompilerArgs:
       - -module-name
       - org.thisisthepy.compose.designsystem:designsystem-fluent
+      - -Xshort-module-name=designsystem-fluent
 
 test-settings@native:
   kotlin:

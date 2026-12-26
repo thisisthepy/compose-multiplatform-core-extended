@@ -41,6 +41,7 @@ settings@native:
     freeCompilerArgs:
       - -module-name
       - org.thisisthepy.compose.designsystem:designsystem-deepin
+      - -Xshort-module-name=designsystem-deepin
 
 test-settings@native:
   kotlin:

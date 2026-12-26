@@ -37,6 +37,7 @@ settings:
     freeCompilerArgs:
       - -module-name
       - org.thisisthepy.compose.window:windows-shared
+      - -Xshort-module-name=window-windows-shared
     optIns:
       - kotlinx.cinterop.ExperimentalForeignApi
 
