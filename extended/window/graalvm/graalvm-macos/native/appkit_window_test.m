@@ -817,6 +817,58 @@ static void check_full_screen(const struct style *style, NSWindow *window, void 
     CHECK(after[2] == before[2] && after[3] == before[3], "%s: the buttons are back", style->name);
 }
 
+/** Sends this process the event the Dock and a logout send. */
+static void send_quit_event(void) {
+    NSAppleEventDescriptor *event = [NSAppleEventDescriptor
+        appleEventWithEventClass:kCoreEventClass
+                         eventID:kAEQuitApplication
+                targetDescriptor:[NSAppleEventDescriptor descriptorWithProcessIdentifier:getpid()]
+                        returnID:kAutoGenerateReturnID
+                   transactionID:kAnyTransactionID];
+    [event sendEventWithOptions:NSAppleEventSendNoReply timeout:5 error:NULL];
+}
+
+static bool dxc_test_quitting;
+
+// AppKit's own quit calls exit(0) from inside the pump, which would read as a pass.
+static void fail_an_exit_inside_the_quit(void) {
+    if (!dxc_test_quitting) return;
+    fprintf(stderr, "FAIL: the quit ended the process instead of the loop\n");
+    _exit(1);
+}
+
+// A quit from the system and one from the application menu both end the renderer's loop, which
+// asks dxc_native_window_closed, and neither ends the process inside the pump.
+static void check_quit(void) {
+    atexit(fail_an_exit_inside_the_quit);
+    dxc_test_quitting = true;
+    dxc_native_install_menu("Example");
+    NSMenu *menu = [NSApp.mainMenu itemAtIndex:0].submenu;
+    NSMenuItem *quit = [menu itemAtIndex:menu.numberOfItems - 1];
+    CHECK([quit.title isEqualToString:@"Quit Example"], "the last item is %s", quit.title.UTF8String);
+    CHECK([quit.keyEquivalent isEqualToString:@"q"] &&
+              quit.keyEquivalentModifierMask == NSEventModifierFlagCommand,
+          "Quit is Command-Q");
+    dxc_native_install_menu("");
+    menu = [NSApp.mainMenu itemAtIndex:0].submenu;
+    quit = [menu itemAtIndex:menu.numberOfItems - 1];
+    NSString *own = NSRunningApplication.currentApplication.localizedName ?: NSProcessInfo.processInfo.processName;
+    CHECK([quit.title isEqualToString:[@"Quit " stringByAppendingString:own]],
+          "without a name the menu has the application's: %s", quit.title.UTF8String);
+    for (int from_menu = 0; from_menu < 2; from_menu++) {
+        struct dxc_native_window opened;
+        NSWindow *window = open_styled(&styles[0], &opened);
+        if (window == nil) break;
+        CHECK(!dxc_native_window_closed(), "the loop runs before the quit");
+        if (from_menu) [menu performActionForItemAtIndex:menu.numberOfItems - 1];
+        else send_quit_event();
+        for (int turn = 0; turn < 40 && !dxc_native_window_closed(); turn++) dxc_native_pump(0.05);
+        CHECK(dxc_native_window_closed(), "%s ends the loop", from_menu ? "the menu's Quit" : "the quit event");
+        dxc_native_window_close(opened.window, opened.view, opened.device, opened.queue, opened.layer);
+    }
+    dxc_test_quitting = false;
+}
+
 int main(void) {
     @autoreleasepool {
         [NSApplication sharedApplication];
@@ -873,6 +925,7 @@ int main(void) {
                                     opened[index].device, opened[index].queue, opened[index].layer);
         }
         check_close_and_veto();
+        check_quit();
     }
     if (failures > 0) {
         fprintf(stderr, "%d check(s) failed\n", failures);

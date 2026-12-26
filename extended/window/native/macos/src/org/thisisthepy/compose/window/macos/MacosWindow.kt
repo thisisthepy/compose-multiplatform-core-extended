@@ -17,6 +17,7 @@ import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.CaretBlink
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
 import kotlinx.cinterop.CPointed
@@ -314,9 +315,25 @@ class MacosWindow(
     /** Decides when Skia's GPU cache is emptied once the window stops drawing; see [IdleGpuPurge]. */
     internal var idlePurge = IdleGpuPurge()
 
+    /**
+     * Whether the frame [onFrameDrawn] is told of now shows a text caret going on or off.
+     * Such a frame does not count as the window drawing: a field with the focus draws one
+     * twice a second, and a window that waits to be still before it gives memory back would
+     * wait for as long as the field has the focus. Anything else that moves draws frames
+     * between the blinks, and those count.
+     */
+    var frameWasCaretBlink = false
+        private set
+
+    // The blinks up to the last frame: a frame after a new one is the frame that shows it.
+    private var blinksDrawn = CaretBlink.count
+
     /** A frame reached the layer, by either way of drawing one. */
     internal fun frameDrawn() {
-        idlePurge.frameDrawn(uptimeNanos())
+        val blinks = CaretBlink.count
+        frameWasCaretBlink = blinks != blinksDrawn
+        blinksDrawn = blinks
+        if (!frameWasCaretBlink) idlePurge.frameDrawn(uptimeNanos())
     }
 
     /**

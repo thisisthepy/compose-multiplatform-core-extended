@@ -15,6 +15,14 @@ adds: the window modules, the design systems, the skiko scripts and the packagin
 
 ### Window modules (`org.thisisthepy.compose.window`)
 
+- **Fix.** A request to quit a macOS application makes its loop return, so what the application does
+  after the loop is done; AppKit's own answer ends the process inside the loop (compose-rust#1308).
+  It covers the Dock, a logout, a shutdown and Quit (Command-Q) in the application menu. On
+  Kotlin/Native an application that runs in `NSApplication.run()` calls the new
+  `MacosApplicationLoop.install()` first, which also gives it a menu with Hide and Quit, and
+  `quitRequested` tells a quit from a last window closed. On GraalVM `isWindowClosed()` answers true.
+  `installApplicationMenu()` without a name uses the application's.
+
 - **Fix.** Screen readers on Windows, Linux and macOS hear which option an editable combobox points
   at. The windows matched the option by the combobox's value, which in an editable one is what was
   typed; they now follow its id, `AccessibleElement.activeOptionId`. `struct dxc_element` ends in

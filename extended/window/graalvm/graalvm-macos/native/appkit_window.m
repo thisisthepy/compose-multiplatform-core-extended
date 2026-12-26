@@ -211,20 +211,66 @@ void dxc_native_clipboard_write(const char *text) {
     });
 }
 
+static atomic_bool dxc_window_closed;
+
+/**
+ * Ends the application the way closing its window does: the renderer's loop sees the window
+ * closed and returns, and what comes after the loop is done. `terminate:` calls exit from inside
+ * the pump instead.
+ */
+@interface DxcQuitTarget : NSObject
+- (void)dxcQuit:(id)sender;
+- (void)dxcQuitEvent:(NSAppleEventDescriptor *)event withReplyEvent:(NSAppleEventDescriptor *)reply;
+@end
+
+@implementation DxcQuitTarget
+- (void)dxcQuit:(id)sender {
+    (void)sender;
+    atomic_store(&dxc_window_closed, true);
+    // A modal panel has a loop of its own inside the pump, which has to end first.
+    if (NSApp.modalWindow != nil) [NSApp stopModal];
+}
+- (void)dxcQuitEvent:(NSAppleEventDescriptor *)event withReplyEvent:(NSAppleEventDescriptor *)reply {
+    (void)event;
+    (void)reply;
+    [self dxcQuit:nil];
+}
+@end
+
+/** Held for the life of the process, because a menu item and the event manager do not hold it. */
+static DxcQuitTarget *dxc_quit_target(void) {
+    static DxcQuitTarget *target;
+    if (target == nil) target = [[DxcQuitTarget alloc] init];
+    return target;
+}
+
+/**
+ * Takes the quit Apple event, which is how the Dock, a logout and a shutdown ask. AppKit puts its
+ * own handler in place while the application launches, so this comes after finishLaunching.
+ */
+static void dxc_take_quit_event(void) {
+    [NSAppleEventManager.sharedAppleEventManager setEventHandler:dxc_quit_target()
+                                                     andSelector:@selector(dxcQuitEvent:withReplyEvent:)
+                                                   forEventClass:kCoreEventClass
+                                                      andEventID:kAEQuitApplication];
+}
+
 /**
  * Gives the application the menu every macOS application has.
  *
  * Without one the menu bar shows the application's name and nothing under it, and the
  * shortcuts every reader expects do nothing: command-Q does not quit, command-C does not
  * copy. The items are the system's own actions, so the window is not asked to implement
- * them.
+ * them, except Quit, which ends the renderer's loop. An empty name is the application's own,
+ * the one the Dock shows.
  */
 void dxc_native_install_menu(const char *application_name) {
     dxc_on_main(^{
         @autoreleasepool {
             NSString *name = [NSString stringWithUTF8String:application_name];
-            if (name == nil) {
-                name = @"Application";
+            if (name.length == 0) {
+                name = NSRunningApplication.currentApplication.localizedName
+                    ?: NSProcessInfo.processInfo.processName;
             }
             NSMenu *bar = [[NSMenu alloc] init];
 
@@ -234,9 +280,10 @@ void dxc_native_install_menu(const char *application_name) {
                                action:@selector(hide:)
                         keyEquivalent:@"h"];
             [appMenu addItem:NSMenuItem.separatorItem];
-            [appMenu addItemWithTitle:[@"Quit " stringByAppendingString:name]
-                               action:@selector(terminate:)
-                        keyEquivalent:@"q"];
+            NSMenuItem *quit = [appMenu addItemWithTitle:[@"Quit " stringByAppendingString:name]
+                                                  action:@selector(dxcQuit:)
+                                           keyEquivalent:@"q"];
+            quit.target = dxc_quit_target();
             appItem.submenu = appMenu;
             [bar addItem:appItem];
 
@@ -634,8 +681,8 @@ static NSMenu *dxc_text_menu(id target) {
 - (void)dxcPushResize;
 @end
 
-/** True once the window has been closed, so the renderer knows to stop. */
-static atomic_bool dxc_window_closed;
+// dxc_window_closed, declared above, is true once the window has been closed or the application
+// was asked to quit, so the renderer knows to stop.
 /** True when the user asked to close the window and the listener has not answered yet. */
 static atomic_bool dxc_window_close_requested;
 static atomic_bool dxc_window_key = true;
@@ -1535,6 +1582,7 @@ int32_t dxc_native_window_open(
         // The usual way is `[NSApp run]`, which never returns and would take the thread
         // the frames are drawn from; this is the half of it that matters here.
         [NSApp finishLaunching];
+        dxc_take_quit_event();
 
         // The Metal view fills a plain root, the content view, which the native view slots
         // hang from above it. Made whether or not a slot is ever attached, so attaching one

@@ -664,9 +664,13 @@ internal fun idleSoakBreakdown(elapsedS: Int, isEnd: Boolean) =
  *
  * Without one, the shortcuts a reader expects do nothing: command-Q does not quit and
  * command-C does not copy. The items are the system's own actions and are sent to
- * whatever holds focus, so no window is asked to implement them.
+ * whatever holds focus, so no window is asked to implement them. Quit is the exception: it makes
+ * [isWindowClosed] answer true, as a quit from the Dock or a logout does, so the renderer's loop
+ * returns and what the application does after it is done.
+ *
+ * An empty [name] is the application's own, the one the Dock shows.
  */
-fun installApplicationMenu(name: String) {
+fun installApplicationMenu(name: String = "") {
     val holder = CTypeConversion.toCString(name)
     try {
         installMenu(holder.get())

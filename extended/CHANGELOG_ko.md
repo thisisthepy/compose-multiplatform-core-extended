@@ -14,6 +14,13 @@
 
 ### 창 모듈 (`org.thisisthepy.compose.window`)
 
+- **수정.** macOS 앱을 끝내라는 요청이 이제 앱의 루프를 돌아오게 하므로, 앱이 루프 뒤에 둔 마무리가
+  돕니다. AppKit의 기본 동작은 루프 안에서 프로세스를 끝냅니다 (compose-rust#1308). Dock의 종료, 로그아웃,
+  시스템 종료, 앱 메뉴의 종료(⌘Q)가 모두 같습니다. Kotlin/Native에서 `NSApplication.run()`으로 도는 앱은 먼저
+  새 `MacosApplicationLoop.install()`을 부릅니다. 이 함수는 가리기와 종료가 있는 메뉴도 답니다.
+  `quitRequested`로 종료 요청과 마지막 창 닫힘을 구별합니다. GraalVM에서는 `isWindowClosed()`가 true를
+  답합니다. 이름 없이 부른 `installApplicationMenu()`는 앱의 이름을 씁니다.
+
 - **수정.** Windows, Linux, macOS 의 화면 읽기 프로그램이 편집할 수 있는 콤보박스가 가리키는 선택지를
   읽습니다. 창이 콤보박스의 값으로 선택지를 찾았는데, 편집할 수 있는 콤보박스의 값은 입력한 글자입니다.
   이제 선택지의 id 인 `AccessibleElement.activeOptionId` 를 따릅니다. `struct dxc_element` 는 끝에
