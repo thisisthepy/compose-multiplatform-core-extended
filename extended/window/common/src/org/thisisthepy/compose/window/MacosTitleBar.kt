@@ -62,6 +62,17 @@ data class MacosTitleBar(
     }
 }
 
+/** The lowest bar the window buttons are centred in, in points: the plain title bar's height. */
+const val MACOS_LOWEST_TITLE_BAR = 28.0
+
+/**
+ * The height of a macOS window's bar when the application asked for [asked] points and the system's
+ * own bar is [system] points high. Held between [MACOS_LOWEST_TITLE_BAR] and the system's, which is
+ * as much room as the title bar has for its buttons.
+ */
+fun macosTitleBarHeight(asked: Double, system: Double): Double =
+    asked.coerceIn(minOf(MACOS_LOWEST_TITLE_BAR, system), system)
+
 /**
  * The caption of a macOS window built as [bar], from what the window reports, in points.
  *

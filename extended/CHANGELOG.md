@@ -20,6 +20,24 @@ adds: the window modules, the design systems, the skiko scripts and the packagin
   the main thread (compose-rust#1250). It helps where the file is not in memory yet, such as the
   first start after a restart or an installation.
 
+- **Feature.** With `COMPOSE_WINDOW_POINTER_LOG=1` a Kotlin/Native macOS window writes a line on
+  standard error for each mouse event: what AppKit sent, the buttons the system has down, and what
+  the scene was given. It writes places, buttons and times, and no text (dioxus-compose#374).
+
+- **Feature.** A macOS window takes the height of the bar the application draws under the title bar
+  (compose-rust#1302): `WindowConfig.titleBarHeight`, `MacosWindow.setTitleBarHeight(points)` on
+  Kotlin/Native and `NativeWindow.setTitleBarHeight(points)` on GraalVM. The window buttons are
+  centred in it, the caption is that high, and both hold through resizes, a new title or
+  appearance and full screen. The height is held between 28 points and the system's own bar.
+  Without it nothing changes.
+
+- **Fix.** A request to quit a macOS application makes its loop return, so what the application does
+  after the loop is done; AppKit's own answer ends the process inside the loop (compose-rust#1308).
+  It covers the Dock, a logout, a shutdown and Quit (Command-Q) in the application menu. On
+  Kotlin/Native an application that runs in `NSApplication.run()` calls the new
+  `MacosApplicationLoop.install()` first, which also gives it a menu with Hide and Quit, and
+  `quitRequested` tells a quit from a last window closed. On GraalVM `isWindowClosed()` answers true.
+  `installApplicationMenu()` without a name uses the application's.
 - **Fix.** Screen readers on Windows, Linux and macOS hear which option an editable combobox points
   at. The windows matched the option by the combobox's value, which in an editable one is what was
   typed; they now follow its id, `AccessibleElement.activeOptionId`. `struct dxc_element` ends in

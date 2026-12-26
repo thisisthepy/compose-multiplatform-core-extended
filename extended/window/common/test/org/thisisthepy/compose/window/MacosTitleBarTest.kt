@@ -8,6 +8,14 @@ import kotlin.test.assertTrue
 
 class MacosTitleBarTest {
     @Test
+    fun fr19_macos_a_bar_height_is_held_between_the_buttons_and_the_systems_bar() {
+        assertEquals(36.0, macosTitleBarHeight(36.0, system = 52.0))
+        assertEquals(28.0, macosTitleBarHeight(10.0, system = 52.0))
+        assertEquals(52.0, macosTitleBarHeight(400.0, system = 52.0))
+        assertEquals(22.0, macosTitleBarHeight(10.0, system = 22.0), "a system bar lower than that is the only choice")
+    }
+
+    @Test
     fun fr19_4_a_window_that_says_nothing_runs_its_content_under_a_bar_that_draws_no_title() {
         val bar = MacosTitleBar.of(WindowConfig("app", 400, 300))
         assertTrue(bar.fullSizeContentView, "the content runs under the title bar")

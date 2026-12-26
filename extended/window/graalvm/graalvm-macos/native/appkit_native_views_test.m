@@ -466,6 +466,46 @@ static void check_replaced_on_scale_and_resize(void) {
     without_slot();
 }
 
+/** Stands for the scene's view in the order AppKit resizes the root's views: it comes before the
+ * slots and places slot 1 as it is resized, as a scene that lays out while it draws does. */
+@interface LayingOutView : NSView
+@property int placings;
+@end
+
+@implementation LayingOutView
+- (void)setFrameSize:(NSSize)size {
+    [super setFrameSize:size];
+    if (self.superview == nil) return;
+    self.placings++;
+    dxc_appkit_native_view_place(1, px(SLOT_X), px(SLOT_Y), px(SLOT_W), px(SLOT_H), 0, 0, 0, 0, 0, NULL, 0);
+}
+@end
+
+// A height changed in one step, by a scene that places the slot while the root is being resized.
+static void check_one_step_height_with_a_scene_that_places(void) {
+    LayingOutView *laying = [[LayingOutView alloc] initWithFrame:root.bounds];
+    laying.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    [root addSubview:laying positioned:NSWindowBelow relativeTo:nil];
+    TestView *view = with_slot();
+    NSView *container = view.superview;
+    NSRect start = window.frame;
+    double steps[] = {-60, 20, 0};
+    for (int index = 0; index < 3; index++) {
+        NSRect frame = start;
+        frame.origin.y -= steps[index];
+        frame.size.height += steps[index];
+        int before = laying.placings;
+        CGFloat height = root.bounds.size.height;
+        [window setFrame:frame display:YES];
+        CHECK(!near(root.bounds.size.height, height), "step %d changed the height", index);
+        CHECK(laying.placings > before, "step %d placed the slot during the resize", index);
+        CHECK(near(root.bounds.size.height - NSMaxY(container.frame), SLOT_Y),
+              "step %d: SLOT_Y from the top, found %g", index, root.bounds.size.height - NSMaxY(container.frame));
+    }
+    without_slot();
+    [laying removeFromSuperview];
+}
+
 // 21. Calls from another thread run on main; from a draw callback already on main, inline.
 static int32_t callback_answer = -99;
 static void focus_answer_in_callback(void *context) {
@@ -570,6 +610,7 @@ int main(void) {
         check_pointer_exit_and_enter();
         check_scroll_over_view();
         check_replaced_on_scale_and_resize();
+        check_one_step_height_with_a_scene_that_places();
         check_threads();
         check_cost_of_four();
         check_close(&opened);

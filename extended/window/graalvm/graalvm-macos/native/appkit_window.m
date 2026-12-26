@@ -211,20 +211,66 @@ void dxc_native_clipboard_write(const char *text) {
     });
 }
 
+static atomic_bool dxc_window_closed;
+
+/**
+ * Ends the application the way closing its window does: the renderer's loop sees the window
+ * closed and returns, and what comes after the loop is done. `terminate:` calls exit from inside
+ * the pump instead.
+ */
+@interface DxcQuitTarget : NSObject
+- (void)dxcQuit:(id)sender;
+- (void)dxcQuitEvent:(NSAppleEventDescriptor *)event withReplyEvent:(NSAppleEventDescriptor *)reply;
+@end
+
+@implementation DxcQuitTarget
+- (void)dxcQuit:(id)sender {
+    (void)sender;
+    atomic_store(&dxc_window_closed, true);
+    // A modal panel has a loop of its own inside the pump, which has to end first.
+    if (NSApp.modalWindow != nil) [NSApp stopModal];
+}
+- (void)dxcQuitEvent:(NSAppleEventDescriptor *)event withReplyEvent:(NSAppleEventDescriptor *)reply {
+    (void)event;
+    (void)reply;
+    [self dxcQuit:nil];
+}
+@end
+
+/** Held for the life of the process, because a menu item and the event manager do not hold it. */
+static DxcQuitTarget *dxc_quit_target(void) {
+    static DxcQuitTarget *target;
+    if (target == nil) target = [[DxcQuitTarget alloc] init];
+    return target;
+}
+
+/**
+ * Takes the quit Apple event, which is how the Dock, a logout and a shutdown ask. AppKit puts its
+ * own handler in place while the application launches, so this comes after finishLaunching.
+ */
+static void dxc_take_quit_event(void) {
+    [NSAppleEventManager.sharedAppleEventManager setEventHandler:dxc_quit_target()
+                                                     andSelector:@selector(dxcQuitEvent:withReplyEvent:)
+                                                   forEventClass:kCoreEventClass
+                                                      andEventID:kAEQuitApplication];
+}
+
 /**
  * Gives the application the menu every macOS application has.
  *
  * Without one the menu bar shows the application's name and nothing under it, and the
  * shortcuts every reader expects do nothing: command-Q does not quit, command-C does not
  * copy. The items are the system's own actions, so the window is not asked to implement
- * them.
+ * them, except Quit, which ends the renderer's loop. An empty name is the application's own,
+ * the one the Dock shows.
  */
 void dxc_native_install_menu(const char *application_name) {
     dxc_on_main(^{
         @autoreleasepool {
             NSString *name = [NSString stringWithUTF8String:application_name];
-            if (name == nil) {
-                name = @"Application";
+            if (name.length == 0) {
+                name = NSRunningApplication.currentApplication.localizedName
+                    ?: NSProcessInfo.processInfo.processName;
             }
             NSMenu *bar = [[NSMenu alloc] init];
 
@@ -234,9 +280,10 @@ void dxc_native_install_menu(const char *application_name) {
                                action:@selector(hide:)
                         keyEquivalent:@"h"];
             [appMenu addItem:NSMenuItem.separatorItem];
-            [appMenu addItemWithTitle:[@"Quit " stringByAppendingString:name]
-                               action:@selector(terminate:)
-                        keyEquivalent:@"q"];
+            NSMenuItem *quit = [appMenu addItemWithTitle:[@"Quit " stringByAppendingString:name]
+                                                  action:@selector(dxcQuit:)
+                                           keyEquivalent:@"q"];
+            quit.target = dxc_quit_target();
             appItem.submenu = appMenu;
             [bar addItem:appItem];
 
@@ -618,6 +665,120 @@ static NSMenu *dxc_text_menu(id target) {
     return menu;
 }
 
+/** The lowest bar the window buttons are centred in: MACOS_LOWEST_TITLE_BAR in the common module. */
+static const double DXC_LOWEST_TITLE_BAR = 28;
+
+static const NSWindowButton dxc_window_buttons[3] = {
+    NSWindowCloseButton, NSWindowMiniaturizeButton, NSWindowZoomButton};
+
+/**
+ * Keeps the close, minimise and zoom buttons centred in a bar lower than the system's, with public
+ * calls only. The Kotlin/Native window's twin is MacosTitleBarButtons.
+ *
+ * AppKit has no setting for the buttons' height and lays the title bar out again whenever it
+ * likes. A resize or a button's new frame is told, a new title or appearance is not, so the
+ * buttons are also looked at before each commit of Core Animation, whose run loop observer has
+ * order 2000000. scripts/check-macos-button-position.sh counts the frames in which a button is out
+ * of place.
+ */
+@interface DxcBarButtons : NSObject {
+    double _asked;
+    double _ownCentre;  // where AppKit had the buttons, from the window's top
+    CFRunLoopObserverRef _observer;
+}
+@property(weak) NSWindow *window;
+/** The bar's height in points, or 0 while none is asked for or the window has no bar yet. */
+@property(readonly) double height;
+/** From the start of entering full screen to the end of leaving, when the buttons are AppKit's. */
+@property BOOL fullScreen;
+@end
+
+@implementation DxcBarButtons
+- (double)systemHeight {
+    return self.window.frame.size.height - self.window.contentLayoutRect.size.height;
+}
+- (double)centreOf:(NSButton *)button {
+    return self.window.frame.size.height - NSMidY([button.superview convertRect:button.frame toView:nil]);
+}
+- (void)placeAt:(double)centre {
+    NSWindow *window = self.window;
+    if (centre <= 0 || self.fullScreen || window == nil) return;
+    for (int i = 0; i < 3; i++) {
+        NSButton *button = [window standardWindowButton:dxc_window_buttons[i]];
+        if (button.superview == nil) continue;
+        double below = [self centreOf:button] - centre;
+        if (fabs(below) < 0.25) continue;
+        NSPoint origin = button.frame.origin;
+        origin.y += button.superview.isFlipped ? -below : below;
+        [button setFrameOrigin:origin];
+    }
+}
+- (void)changed:(NSNotification *)note {
+    (void)note;
+    [self placeAt:_height / 2];
+}
+// Reads the system's bar, which the asked height is held to, and places the buttons. The bar's
+// height is only right once the window has done the layout it owes.
+- (void)settle {
+    if (self.fullScreen || self.window == nil) return;
+    [self.window layoutIfNeeded];
+    double system = [self systemHeight];
+    _height = _asked > 0 && system > 0 ? fmin(fmax(_asked, fmin(DXC_LOWEST_TITLE_BAR, system)), system) : 0;
+    if (_height > 0 && _ownCentre == 0) {
+        NSButton *close = [self.window standardWindowButton:NSWindowCloseButton];
+        if (close.superview != nil) _ownCentre = [self centreOf:close];
+    }
+    [self placeAt:_height / 2];
+}
+- (void)follow:(double)points {
+    _asked = points;
+    [self settle];
+    if (points <= 0) {
+        // AppKit moves them only when it next lays the bar out, so they are put back here.
+        [self placeAt:_ownCentre];
+        [self stop];
+    } else if (_observer == NULL) {
+        [self watch];
+    }
+}
+- (void)watch {
+    NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+    [center addObserver:self selector:@selector(changed:) name:NSWindowDidResizeNotification object:self.window];
+    // The title bar can move or grow under the buttons without changing their frames.
+    NSMutableSet<NSView *> *views = [NSMutableSet set];
+    for (int i = 0; i < 3; i++) {
+        NSButton *button = [self.window standardWindowButton:dxc_window_buttons[i]];
+        if (button == nil) continue;
+        [views addObject:button];
+        if (button.superview != nil) [views addObject:button.superview];
+    }
+    for (NSView *view in views) {
+        view.postsFrameChangedNotifications = YES;
+        [center addObserver:self selector:@selector(changed:) name:NSViewFrameDidChangeNotification object:view];
+    }
+    __weak DxcBarButtons *me = self;
+    _observer = CFRunLoopObserverCreateWithHandler(
+        NULL, kCFRunLoopBeforeWaiting | kCFRunLoopExit, true, 1999999,
+        ^(CFRunLoopObserverRef observer, CFRunLoopActivity activity) {
+            (void)observer;
+            (void)activity;
+            [me settle];
+        });
+    CFRunLoopAddObserver(CFRunLoopGetMain(), _observer, kCFRunLoopCommonModes);
+}
+- (void)stop {
+    [NSNotificationCenter.defaultCenter removeObserver:self];
+    if (_observer != NULL) {
+        CFRunLoopObserverInvalidate(_observer);
+        CFRelease(_observer);
+        _observer = NULL;
+    }
+}
+- (void)dealloc {
+    [self stop];
+}
+@end
+
 @interface DxcView : NSView <NSTextInputClient> {
 @public
     BOOL _inSetFrameSize;
@@ -627,15 +788,19 @@ static NSMenu *dxc_text_menu(id target) {
     BOOL _fullScreen;
     // Whether full screen hid the toolbar, which was showing, so that leaving shows it again.
     BOOL _fullScreenHidToolbar;
+    // Keeps the window buttons in the application's own bar; nil while it gave no height.
+    DxcBarButtons *_barButtons;
 }
 - (void)dxcRefreshTitleBar;
+- (void)dxcSetBarHeight:(double)points;
+- (void)dxcForgetBarButtons;
 - (void)dxcBeginFullScreen;
 - (void)dxcEndFullScreen;
 - (void)dxcPushResize;
 @end
 
-/** True once the window has been closed, so the renderer knows to stop. */
-static atomic_bool dxc_window_closed;
+// dxc_window_closed, declared above, is true once the window has been closed or the application
+// was asked to quit, so the renderer knows to stop.
 /** True when the user asked to close the window and the listener has not answered yet. */
 static atomic_bool dxc_window_close_requested;
 static atomic_bool dxc_window_key = true;
@@ -1197,10 +1362,32 @@ void dxc_native_set_cursor(int32_t shape) {
 // the Space out, and the title bar measures as none until full screen ends: the buttons keep
 // their frames while they are off the screen, so asking AppKit would still give the bar. A
 // window that kept the system's title bar has nothing under it and is left alone.
+- (void)dxcForgetBarButtons {
+    [_barButtons stop];
+    _barButtons = nil;
+}
+
+// The height of the application's own bar, or 0 for the system's.
+- (void)dxcSetBarHeight:(double)points {
+    NSWindow *window = self.window;
+    if (window == nil || (window.styleMask & NSWindowStyleMaskFullSizeContentView) == 0) return;
+    if (points <= 0 && _barButtons == nil) return;
+    if (_barButtons == nil) {
+        _barButtons = [[DxcBarButtons alloc] init];
+        _barButtons.window = window;
+        _barButtons.fullScreen = _fullScreen;
+    }
+    [_barButtons follow:points];
+    if (points <= 0) _barButtons = nil;
+    [self dxcRefreshTitleBar];
+    [self dxcPushResize];
+}
+
 - (void)dxcBeginFullScreen {
     NSWindow *window = self.window;
     if (_fullScreen || (window.styleMask & NSWindowStyleMaskFullSizeContentView) == 0) return;
     _fullScreen = YES;
+    _barButtons.fullScreen = YES;
     _fullScreenHidToolbar = window.toolbar != nil && window.toolbar.visible;
     if (_fullScreenHidToolbar) window.toolbar.visible = NO;
     [self dxcPushResize];
@@ -1211,6 +1398,7 @@ void dxc_native_set_cursor(int32_t shape) {
 - (void)dxcEndFullScreen {
     if (!_fullScreen) return;
     _fullScreen = NO;
+    _barButtons.fullScreen = NO;
     if (_fullScreenHidToolbar) self.window.toolbar.visible = YES;
     _fullScreenHidToolbar = NO;
     [self dxcRefreshTitleBar];
@@ -1226,8 +1414,11 @@ void dxc_native_set_cursor(int32_t shape) {
         return;
     }
     [window layoutIfNeeded];
+    [_barButtons settle];
     _cachedTitleBar[0] = (float)window.frame.size.height;
-    _cachedTitleBar[1] = (float)window.contentLayoutRect.size.height;
+    _cachedTitleBar[1] = _barButtons.height > 0
+        ? (float)(window.frame.size.height - _barButtons.height)
+        : (float)window.contentLayoutRect.size.height;
     _cachedTitleBar[2] = -1;
     _cachedTitleBar[3] = -1;
     NSButton *close = [window standardWindowButton:NSWindowCloseButton];
@@ -1535,6 +1726,7 @@ int32_t dxc_native_window_open(
         // The usual way is `[NSApp run]`, which never returns and would take the thread
         // the frames are drawn from; this is the half of it that matters here.
         [NSApp finishLaunching];
+        dxc_take_quit_event();
 
         // The Metal view fills a plain root, the content view, which the native view slots
         // hang from above it. Made whether or not a slot is ever attached, so attaching one
@@ -1613,8 +1805,8 @@ void dxc_native_window_close(
             [window close];
         }
         if (view_pointer != NULL) {
-            NSView *view = (__bridge_transfer NSView *)view_pointer;
-            (void)view;
+            DxcView *view = (__bridge_transfer DxcView *)view_pointer;
+            [view dxcForgetBarButtons];
         }
         if (layer_pointer != NULL) {
             CAMetalLayer *layer = (__bridge_transfer CAMetalLayer *)layer_pointer;
@@ -1631,6 +1823,17 @@ void dxc_native_window_close(
         atomic_store(&dxc_window_closed, true);
         atomic_store(&dxc_window_close_requested, false);
     }
+    });
+}
+
+/**
+ * Centres the window buttons in a bar of `points` and reports the title bar that high, or gives
+ * both back to the system for 0. Held between 28 points and the system's own bar. A window that
+ * keeps the system's title bar ignores it.
+ */
+void dxc_native_window_set_bar_height(void *view_pointer, float points) {
+    dxc_on_main(^{
+        [(__bridge DxcView *)view_pointer dxcSetBarHeight:points];
     });
 }
 

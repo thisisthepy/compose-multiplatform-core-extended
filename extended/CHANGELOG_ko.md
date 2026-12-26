@@ -18,6 +18,22 @@
   시스템에 요청합니다. 첫 프레임에 필요한 코드를 주 스레드가 한 쪽씩 읽지 않게 하려는 것입니다
   (compose-rust#1250). 다시 켠 뒤나 설치한 뒤의 첫 실행처럼 파일이 아직 메모리에 없을 때 도움이 됩니다.
 
+- **추가.** `COMPOSE_WINDOW_POINTER_LOG=1` 이면 Kotlin/Native macOS 창이 마우스 사건마다 표준 오류에 한
+  줄을 적습니다. AppKit 이 보낸 것, 시스템에서 눌려 있는 단추, 장면에 준 것을 적습니다. 자리와 단추,
+  시각만 적고 글자는 적지 않습니다 (dioxus-compose#374).
+
+- **기능.** macOS 창이 앱이 제목 막대 자리에 그리는 바의 높이를 받습니다 (compose-rust#1302).
+  `WindowConfig.titleBarHeight`, Kotlin/Native의 `MacosWindow.setTitleBarHeight(points)`, GraalVM의
+  `NativeWindow.setTitleBarHeight(points)`입니다. 창 단추가 그 높이의 가운데에 오고 캡션의 높이도 같아집니다.
+  크기를 바꾸거나 제목과 모양을 바꾸거나 전체 화면을 나온 뒤에도 그대로입니다. 높이는 28포인트와 시스템
+  막대의 높이 사이로 맞춥니다. 주지 않으면 지금과 같습니다.
+
+- **수정.** macOS 앱을 끝내라는 요청이 이제 앱의 루프를 돌아오게 하므로, 앱이 루프 뒤에 둔 마무리가
+  돕니다. AppKit의 기본 동작은 루프 안에서 프로세스를 끝냅니다 (compose-rust#1308). Dock의 종료, 로그아웃,
+  시스템 종료, 앱 메뉴의 종료(⌘Q)가 모두 같습니다. Kotlin/Native에서 `NSApplication.run()`으로 도는 앱은 먼저
+  새 `MacosApplicationLoop.install()`을 부릅니다. 이 함수는 가리기와 종료가 있는 메뉴도 답니다.
+  `quitRequested`로 종료 요청과 마지막 창 닫힘을 구별합니다. GraalVM에서는 `isWindowClosed()`가 true를
+  답합니다. 이름 없이 부른 `installApplicationMenu()`는 앱의 이름을 씁니다.
 - **수정.** Windows, Linux, macOS 의 화면 읽기 프로그램이 편집할 수 있는 콤보박스가 가리키는 선택지를
   읽습니다. 창이 콤보박스의 값으로 선택지를 찾았는데, 편집할 수 있는 콤보박스의 값은 입력한 글자입니다.
   이제 선택지의 id 인 `AccessibleElement.activeOptionId` 를 따릅니다. `struct dxc_element` 는 끝에

@@ -20,6 +20,8 @@ import androidx.compose.foundation.AtomicReference
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.InternalComposeUiApi
+import androidx.compose.ui.platform.CaretBlink
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
@@ -34,6 +36,7 @@ import kotlinx.coroutines.launch
  * spends most of its time delayed so that's a ton of wasted frames. Pure coroutine delays, however,
  * will not cause any work to be done until the delay is over.
  */
+@OptIn(InternalComposeUiApi::class)
 internal class CursorAnimationState(val animate: Boolean) {
 
     private var animationJob = AtomicReference<Job?>(null)
@@ -77,8 +80,10 @@ internal class CursorAnimationState(val animate: Boolean) {
                         if (!animate) awaitCancellation()
                         while (true) {
                             delay(500)
+                            CaretBlink.blinked()
                             cursorAlpha = 0f
                             delay(500)
+                            CaretBlink.blinked()
                             cursorAlpha = 1f
                         }
                     } finally {

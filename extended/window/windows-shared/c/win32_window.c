@@ -3937,7 +3937,7 @@ static uint32_t dxc_windows_build(void) {
     return (uint32_t)version.dwBuildNumber;
 }
 
-/** DWM's last composition and its refresh period, in ms on dxc_now_ms's clock. Zero without timing. */
+/** One of DWM's compositions, the last or a coming one, and its refresh period, in ms on dxc_now_ms's clock. Zero without timing. */
 static int dxc_composition_times(double *composed, double *period) {
     static int looked_up;
     typedef HRESULT(WINAPI * dxc_composition_timing_fn)(HWND, DWM_TIMING_INFO *);

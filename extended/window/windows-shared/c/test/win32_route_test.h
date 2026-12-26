@@ -220,6 +220,11 @@ static void route_step_wait(void) {
     CHECK(dxc_route_step_wait_ms(115.0, 100.0, 16.0, 5.0) == 1.0);
     // The last composition known is old (100, now 147): next at 148.
     CHECK(dxc_route_step_wait_ms(147.0, 100.0, 16.0, 5.0) == 1.0);
+    // DWM names the composition to come (116) as often as the one that was: the same answers.
+    CHECK(dxc_route_step_wait_ms(115.0, 116.0, 16.0, 5.0) == 1.0);
+    CHECK(dxc_route_step_wait_ms(101.0, 116.0, 16.0, 5.0) == 0.0);
+    // And one further ahead than the next (132).
+    CHECK(dxc_route_step_wait_ms(115.0, 132.0, 16.0, 5.0) == 1.0);
     // No timing: no wait.
     CHECK(dxc_route_step_wait_ms(115.0, 100.0, 0.0, 5.0) == 0.0);
     // At 6 ms a refresh only the second half waits, so steps still go through.

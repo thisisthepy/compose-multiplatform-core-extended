@@ -86,6 +86,7 @@ class AppKitWindowPlatform : WindowPlatform {
         // window would come up beside it or beside the one an application gave.
         setTextMenu(null)
         val opened = openNativeWindow(config.title, config.width, config.height) ?: return false
+        config.titleBarHeight?.let(opened::setTitleBarHeight)
         window = opened
         this.listener = listener
         closeAnswered = false

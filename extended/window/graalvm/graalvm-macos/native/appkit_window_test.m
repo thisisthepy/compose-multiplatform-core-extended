@@ -817,6 +817,115 @@ static void check_full_screen(const struct style *style, NSWindow *window, void 
     CHECK(after[2] == before[2] && after[3] == before[3], "%s: the buttons are back", style->name);
 }
 
+// Each button's centre is `want` points from the window's top, and the reported bar is `bar` high.
+static void check_bar(NSWindow *window, void *view_pointer, double want, double bar, const char *when) {
+    const NSWindowButton kinds[3] = {NSWindowCloseButton, NSWindowMiniaturizeButton, NSWindowZoomButton};
+    for (int i = 0; i < 3; i++) {
+        NSButton *button = [window standardWindowButton:kinds[i]];
+        NSRect at = [button.superview convertRect:button.frame toView:nil];
+        double centre = window.frame.size.height - NSMidY(at);
+        CHECK(fabs(centre - want) < 0.5, "%s: button %d is centred at %.2f, not %.2f", when, i, centre, want);
+    }
+    float out[7];
+    dxc_native_window_title_bar(view_pointer, out);
+    CHECK(fabs(out[0] - out[1] - bar) < 0.5, "%s: the bar is %.2f, not %.2f", when, out[0] - out[1], bar);
+}
+
+// The window buttons follow the height the application gives its own bar (compose-rust#1302).
+static void check_bar_height(NSWindow *window, void *view_pointer) {
+    float before[7], after[7];
+    dxc_native_window_title_bar(view_pointer, before);
+    double system = before[0] - before[1];
+    NSButton *close = [window standardWindowButton:NSWindowCloseButton];
+    double own = window.frame.size.height - NSMidY([close.superview convertRect:close.frame toView:nil]);
+    NSRect frame = window.frame;
+    NSString *title = window.title;
+
+    dxc_native_window_set_bar_height(view_pointer, 36);
+    check_bar(window, view_pointer, 18, 36, "asked for 36");
+    dxc_native_window_title_bar(view_pointer, after);
+    CHECK(after[2] == before[2] && after[3] == before[3] && after[6] == before[6],
+          "the buttons' room along the bar and the plain bar are unchanged");
+    [window setFrame:NSInsetRect(frame, -60, -70) display:YES];
+    spin(0.1);
+    check_bar(window, view_pointer, 18, 36, "after a resize");
+    window.title = @"another title";
+    spin(0.1);
+    check_bar(window, view_pointer, 18, 36, "after a new title");
+    NSNotification *note = [NSNotification notificationWithName:NSWindowWillEnterFullScreenNotification object:window];
+    [window.delegate windowWillEnterFullScreen:note];
+    dxc_native_window_title_bar(view_pointer, after);
+    CHECK(after[0] == after[1], "full screen has no bar, got %.2f", after[0] - after[1]);
+    [window.delegate windowDidExitFullScreen:note];
+    spin(0.1);
+    check_bar(window, view_pointer, 18, 36, "after full screen");
+
+    dxc_native_window_set_bar_height(view_pointer, 10);
+    check_bar(window, view_pointer, 14, 28, "a bar lower than the buttons need");
+    dxc_native_window_set_bar_height(view_pointer, 400);
+    check_bar(window, view_pointer, system / 2, system, "a bar taller than the system's");
+    dxc_native_window_set_bar_height(view_pointer, 36);
+    dxc_native_window_set_bar_height(view_pointer, 0);
+    check_bar(window, view_pointer, own, system, "given back");
+    window.title = title;
+    [window setFrame:frame display:YES];
+    spin(0.1);
+    struct dxc_event event;
+    while (dxc_native_poll_event(&event)) {}
+}
+
+/** Sends this process the event the Dock and a logout send. */
+static void send_quit_event(void) {
+    NSAppleEventDescriptor *event = [NSAppleEventDescriptor
+        appleEventWithEventClass:kCoreEventClass
+                         eventID:kAEQuitApplication
+                targetDescriptor:[NSAppleEventDescriptor descriptorWithProcessIdentifier:getpid()]
+                        returnID:kAutoGenerateReturnID
+                   transactionID:kAnyTransactionID];
+    [event sendEventWithOptions:NSAppleEventSendNoReply timeout:5 error:NULL];
+}
+
+static bool dxc_test_quitting;
+
+// AppKit's own quit calls exit(0) from inside the pump, which would read as a pass.
+static void fail_an_exit_inside_the_quit(void) {
+    if (!dxc_test_quitting) return;
+    fprintf(stderr, "FAIL: the quit ended the process instead of the loop\n");
+    _exit(1);
+}
+
+// A quit from the system and one from the application menu both end the renderer's loop, which
+// asks dxc_native_window_closed, and neither ends the process inside the pump.
+static void check_quit(void) {
+    atexit(fail_an_exit_inside_the_quit);
+    dxc_test_quitting = true;
+    dxc_native_install_menu("Example");
+    NSMenu *menu = [NSApp.mainMenu itemAtIndex:0].submenu;
+    NSMenuItem *quit = [menu itemAtIndex:menu.numberOfItems - 1];
+    CHECK([quit.title isEqualToString:@"Quit Example"], "the last item is %s", quit.title.UTF8String);
+    CHECK([quit.keyEquivalent isEqualToString:@"q"] &&
+              quit.keyEquivalentModifierMask == NSEventModifierFlagCommand,
+          "Quit is Command-Q");
+    dxc_native_install_menu("");
+    menu = [NSApp.mainMenu itemAtIndex:0].submenu;
+    quit = [menu itemAtIndex:menu.numberOfItems - 1];
+    NSString *own = NSRunningApplication.currentApplication.localizedName ?: NSProcessInfo.processInfo.processName;
+    CHECK([quit.title isEqualToString:[@"Quit " stringByAppendingString:own]],
+          "without a name the menu has the application's: %s", quit.title.UTF8String);
+    for (int from_menu = 0; from_menu < 2; from_menu++) {
+        struct dxc_native_window opened;
+        NSWindow *window = open_styled(&styles[0], &opened);
+        if (window == nil) break;
+        CHECK(!dxc_native_window_closed(), "the loop runs before the quit");
+        if (from_menu) [menu performActionForItemAtIndex:menu.numberOfItems - 1];
+        else send_quit_event();
+        for (int turn = 0; turn < 40 && !dxc_native_window_closed(); turn++) dxc_native_pump(0.05);
+        CHECK(dxc_native_window_closed(), "%s ends the loop", from_menu ? "the menu's Quit" : "the quit event");
+        dxc_native_window_close(opened.window, opened.view, opened.device, opened.queue, opened.layer);
+    }
+    dxc_test_quitting = false;
+}
+
 int main(void) {
     @autoreleasepool {
         [NSApplication sharedApplication];
@@ -862,6 +971,7 @@ int main(void) {
         check_right_click_menus(windows[0], opened[0].view);
         check_secure_text_input(windows[0], opened[0].view);
         check_popup_menu();
+        check_bar_height(windows[0], opened[0].view);
         check_layer_resize_sync(opened[0].view);
         check_one_step_vertical_resize_title_bar(windows[0], opened[0].view);
         for (int index = 0; index < 3; index++) {
@@ -873,6 +983,7 @@ int main(void) {
                                     opened[index].device, opened[index].queue, opened[index].layer);
         }
         check_close_and_veto();
+        check_quit();
     }
     if (failures > 0) {
         fprintf(stderr, "%d check(s) failed\n", failures);

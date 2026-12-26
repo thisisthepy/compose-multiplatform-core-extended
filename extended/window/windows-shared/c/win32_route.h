@@ -244,13 +244,15 @@ static double dxc_route_commit_wait_ms(double now, double composed, double perio
  * How long a drag step waits, at [now], before the window takes its size, so that DWM does not
  * compose between the new size and the copy: past DWM's next composition when that is nearer
  * than the step [needs], and not at all otherwise. DwmFlush can return late, just before the
- * next composition. [composed] is the last composition and [period] the refresh (all ms). A
+ * next composition. [composed] is any composition, one that was or one to come (DWM gives the
+ * next one as often as the last), and [period] the refresh (all ms). A
  * display too fast to have [needs] in half a period is given half a period.
  */
 static double dxc_route_step_wait_ms(double now, double composed, double period, double needs) {
     if (needs <= 0.0 || period <= 0.0) return 0.0;
     double next = composed + period;
     while (next <= now) next += period;
+    while (next - period > now) next -= period;
     double left = next - now;
     return left < (needs < period / 2.0 ? needs : period / 2.0) ? left : 0.0;
 }

@@ -6,6 +6,7 @@ import org.thisisthepy.compose.window.WindowApplication
 import platform.AppKit.NSApplication
 import platform.AppKit.NSApplicationActivationPolicy
 import platform.AppKit.NSApplicationDelegateProtocol
+import platform.AppKit.NSApplicationTerminateReply
 import platform.Foundation.NSNotification
 import platform.AppKit.NSWindow
 import platform.AppKit.NSWindowDelegateProtocol
@@ -52,6 +53,9 @@ internal class MacosAppDelegate : NSObject(), NSApplicationDelegateProtocol {
     }
 
     override fun applicationShouldTerminateAfterLastWindowClosed(sender: NSApplication): Boolean = false
+
+    override fun applicationShouldTerminate(sender: NSApplication): NSApplicationTerminateReply =
+        MacosApplicationLoop.shouldTerminate(sender)
 }
 
 /** One window's delegate: what the window manager tells the window, handed to the platform. */

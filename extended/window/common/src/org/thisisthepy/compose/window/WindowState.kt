@@ -29,6 +29,12 @@ data class WindowConfig(
      */
     val x: Int? = null,
     val y: Int? = null,
+    /**
+     * The height in points of the bar the application draws at the top of a window whose content
+     * runs under the title bar. macOS centres the window buttons in it, and the caption is that
+     * high. Null leaves both to the system. Other platforms ignore it.
+     */
+    val titleBarHeight: Float? = null,
 )
 
 /** A point on the screen, in points from the top left of the primary screen, y growing downward. */
