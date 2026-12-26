@@ -4,13 +4,20 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.cinterop.ByteVar
+import kotlinx.cinterop.FloatVar
+import kotlinx.cinterop.IntVar
 import kotlinx.cinterop.alloc
 import kotlinx.cinterop.get
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.set
 import kotlinx.cinterop.sizeOf
+import kotlinx.cinterop.plus
+import kotlinx.cinterop.pointed
 import kotlinx.cinterop.ptr
+import kotlinx.cinterop.reinterpret
 import kotlinx.cinterop.toLong
+import kotlinx.cinterop.value
 import org.thisisthepy.compose.window.ModifierKeys
 import org.thisisthepy.compose.window.AccessibleAction
 import org.thisisthepy.compose.window.AccessibleElement
@@ -34,16 +41,47 @@ class Win32RecordsTest {
     @Test
     fun recordsHaveTheSizesTheCSideWrites() {
         assertEquals(136L, sizeOf<dxc_event>())
-        assertEquals(500L, sizeOf<dxc_element>())
+        assertEquals(504L, sizeOf<dxc_element>())
         assertEquals(96, Win32Records.TEXT_BYTES)
         assertEquals(256, Win32Records.VALUE_BYTES)
     }
 
-    /** Where each field of an element sits, which the GraalVM writer and the C both assume. */
+    /**
+     * Where each field of an element sits, which the GraalVM writer and the C both assume.
+     *
+     * Every number is written through its field with a value of its own and read back by its
+     * place, so two fields that changed places fail here although the size stays the same.
+     */
     @Test
     fun nfr8_element_fields_sit_where_the_c_reads_them() = memScoped {
         val record = alloc<dxc_element>()
         val base = record.ptr.toLong()
+        val bytes = record.ptr.reinterpret<ByteVar>()
+        fun intAt(offset: Int): Int = (bytes + offset)!!.reinterpret<IntVar>().pointed.value
+        fun floatAt(offset: Int): Float = (bytes + offset)!!.reinterpret<FloatVar>().pointed.value
+        record.role = 1
+        record.x = 2f
+        record.y = 3f
+        record.width = 4f
+        record.height = 5f
+        record.id = 6
+        record.parent_id = 7
+        record.states = 8
+        record.actions = 9
+        record.flags = 10
+        record.range_min = 11f
+        record.range_max = 12f
+        record.range_value = 13f
+        record.active_option_id = 14
+        assertEquals(1, intAt(0), "role")
+        assertEquals(listOf(2f, 3f, 4f, 5f), listOf(4, 8, 12, 16).map(::floatAt), "x, y, width, height")
+        assertEquals(6, intAt(116), "id")
+        assertEquals(7, intAt(120), "parent_id")
+        assertEquals(8, intAt(124), "states")
+        assertEquals(9, intAt(128), "actions")
+        assertEquals(10, intAt(132), "flags")
+        assertEquals(listOf(11f, 12f, 13f), listOf(136, 140, 144).map(::floatAt), "range_min, range_max, range_value")
+        assertEquals(14, intAt(500), "active_option_id")
         assertEquals(20L, record.label.toLong() - base)
         assertEquals(148L, record.value.toLong() - base)
         assertEquals(404L, record.hint.toLong() - base)

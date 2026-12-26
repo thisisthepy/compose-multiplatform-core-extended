@@ -233,11 +233,22 @@ struct dxc_element {
 // The Kotlin writers (Win32Records.kt by cinterop's layout, Win32GraalWindow.kt by offset)
 // put every field where these say.
 _Static_assert(offsetof(struct dxc_element, label) == 20, "dxc_element label offset");
+_Static_assert(offsetof(struct dxc_element, role) == 0, "dxc_element role offset");
+_Static_assert(offsetof(struct dxc_element, x) == 4, "dxc_element x offset");
+_Static_assert(offsetof(struct dxc_element, y) == 8, "dxc_element y offset");
+_Static_assert(offsetof(struct dxc_element, width) == 12, "dxc_element width offset");
+_Static_assert(offsetof(struct dxc_element, height) == 16, "dxc_element height offset");
 _Static_assert(offsetof(struct dxc_element, id) == 116, "dxc_element id offset");
+_Static_assert(offsetof(struct dxc_element, parent_id) == 120, "dxc_element parent_id offset");
+_Static_assert(offsetof(struct dxc_element, states) == 124, "dxc_element states offset");
+_Static_assert(offsetof(struct dxc_element, actions) == 128, "dxc_element actions offset");
 _Static_assert(offsetof(struct dxc_element, flags) == 132, "dxc_element flags offset");
-_Static_assert(offsetof(struct dxc_element, range_min) == 136, "dxc_element range offset");
+_Static_assert(offsetof(struct dxc_element, range_min) == 136, "dxc_element range_min offset");
+_Static_assert(offsetof(struct dxc_element, range_max) == 140, "dxc_element range_max offset");
+_Static_assert(offsetof(struct dxc_element, range_value) == 144, "dxc_element range_value offset");
 _Static_assert(offsetof(struct dxc_element, value) == 148, "dxc_element value offset");
 _Static_assert(offsetof(struct dxc_element, hint) == 404, "dxc_element hint offset");
+_Static_assert(offsetof(struct dxc_element, active_option_id) == 500, "dxc_element active_option_id offset");
 _Static_assert(sizeof(struct dxc_element) == 504, "dxc_element size");
 
 enum {

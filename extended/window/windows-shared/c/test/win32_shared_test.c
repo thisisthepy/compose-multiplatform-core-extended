@@ -41,6 +41,11 @@ _Static_assert(sizeof(struct dxc_event) == 136, "struct dxc_event is 136 bytes")
 _Static_assert(offsetof(struct dxc_event, text) == 28, "dxc_event text starts at 28");
 _Static_assert(offsetof(struct dxc_event, time_millis) == 128, "dxc_event time_millis starts at 128");
 _Static_assert(sizeof(struct dxc_element) == 504, "struct dxc_element is 504 bytes");
+_Static_assert(offsetof(struct dxc_element, role) == 0, "dxc_element role starts at 0");
+_Static_assert(offsetof(struct dxc_element, x) == 4, "dxc_element x starts at 4");
+_Static_assert(offsetof(struct dxc_element, y) == 8, "dxc_element y starts at 8");
+_Static_assert(offsetof(struct dxc_element, width) == 12, "dxc_element width starts at 12");
+_Static_assert(offsetof(struct dxc_element, height) == 16, "dxc_element height starts at 16");
 _Static_assert(offsetof(struct dxc_element, label) == 20, "dxc_element label starts at 20");
 _Static_assert(offsetof(struct dxc_element, id) == 116, "dxc_element id starts at 116");
 _Static_assert(offsetof(struct dxc_element, parent_id) == 120, "dxc_element parent_id starts at 120");
@@ -48,6 +53,7 @@ _Static_assert(offsetof(struct dxc_element, states) == 124, "dxc_element states 
 _Static_assert(offsetof(struct dxc_element, actions) == 128, "dxc_element actions starts at 128");
 _Static_assert(offsetof(struct dxc_element, flags) == 132, "dxc_element flags starts at 132");
 _Static_assert(offsetof(struct dxc_element, range_min) == 136, "dxc_element range_min starts at 136");
+_Static_assert(offsetof(struct dxc_element, range_max) == 140, "dxc_element range_max starts at 140");
 _Static_assert(offsetof(struct dxc_element, range_value) == 144, "dxc_element range_value starts at 144");
 _Static_assert(offsetof(struct dxc_element, value) == 148, "dxc_element value starts at 148");
 _Static_assert(offsetof(struct dxc_element, hint) == 404, "dxc_element hint starts at 404");
