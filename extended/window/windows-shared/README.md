@@ -464,6 +464,12 @@ the DLLs Windows ships), the script and `run-lag-probe.cmd`. Unzip it, double-cl
 `run-lag-probe.cmd`, leave the mouse and keyboard alone for about six minutes, and send back
 the `lag-probe-summary.txt` it writes in the same folder.
 
+To compare the two ways of a drag step on Windows 11 (compose-rust#364), use the windows-2025
+job's artifact `drag-compare-windows-x64` in the same way: unzip it and double-click
+`run-drag-compare.cmd`. It drags the same moves with the picture committed together with its size
+and with the picture after it, turn about, for about ten minutes, and writes
+`drag-compare-summary.txt`. `drag-compare-ko.txt` beside it has the steps in Korean.
+
 To build it yourself:
 
 1. Install Visual Studio 2022 Build Tools with "Desktop development with C++" and a Windows
