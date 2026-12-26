@@ -5,6 +5,8 @@
 # looks for showed about once in 200, so one clean run of it says little. Three parts here add 2184
 # on each version: with none wrong in them, the rate is under 1 in 720 with 95 % confidence.
 # A wrong frame is followed by the number of the picture it shows (HANDOFF-PICTURE).
+# Every return to the visual says when its commit was issued against the compositor's own frames
+# ("route: ahead times", DXC_REPORT_LATENCY), to tell what a wrong one has that a right one has not.
 # For a change to the handoff; `suites: all` runs it too. The gate stays in the other workflow.
 name: Extended window windows handoff
 
@@ -57,10 +59,10 @@ jobs:
           set -euo pipefail
           . c/test/handoff-gate.sh
           for run in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do
-            PROBE_VERBOSE=1 ./out/win32_resize_probe.exe states > out/states-$run.log 2>&1 || true
+            DXC_REPORT_LATENCY=1 PROBE_VERBOSE=1 ./out/win32_resize_probe.exe states > out/states-$run.log 2>&1 || true
           done
           for run in 1 2 3 4 5 6 7 8 9 10 11 12; do
-            PROBE_VERBOSE=1 PROBE_DRAW_MS=30 ./out/win32_resize_probe.exe states > out/states-30ms-$run.log 2>&1 || true
+            DXC_REPORT_LATENCY=1 PROBE_VERBOSE=1 PROBE_DRAW_MS=30 ./out/win32_resize_probe.exe states > out/states-30ms-$run.log 2>&1 || true
           done
           grep -h 'probe: HANDOFF' out/states-*.log || true
           status=0
