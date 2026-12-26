@@ -201,7 +201,7 @@ carries a resize token, a drag's frames stay on the visual:
   A step that gets no token ends it for the rest of its drag.
 
 What decides is what the machine offers, never a variable. CI compares the two ways on
-windows-2025, with the window held for 30 ms between a step's size and its frame
+windows-2025, with the window held for 30, 60 and 120 ms between a step's size and its frame
 (`c/test/bound-drag-gate.sh`).
 
 The visual sits above the window's own redirection surface (`CreateTargetForHwnd` with

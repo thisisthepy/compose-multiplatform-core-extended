@@ -689,9 +689,11 @@ jobs:
       # Drag steps committed with their size (compose-rust #364) beside the redirection surface,
       # on one machine. The fault they are for is rare (4 of 384 gated drags, compose-rust
       # #1175): a composition that falls between a step's size and its frame, 2 to 4 ms apart in
-      # most steps and 40 ms in one that stalled. So the window is held there for 30 ms at every
-      # step (PROBE_STALL_MS), where each way shows what it does in that gap, and the redirection
-      # surface has to show the fault or the comparison tested nothing. The same drags without
+      # most steps and 40 ms in one that stalled. So the window is held there at every step
+      # (PROBE_STALL_MS), where each way shows what it does in that gap, and the redirection
+      # surface has to show the fault or the comparison tested nothing. It is held for 30, 60 and
+      # 120 ms, as 30 alone showed nothing on this runner (run 51837782555: 1 of 222 frames, and
+      # that one unreadable), and one of them has to show it. The same drags without
       # the stall are printed for both ways, and PROBE_UNBOUND=1 also keeps the way Windows 10
       # takes tested here. On windows-2022 the window has to say why its drags are not bound.
       - name: Resize probe, drag steps committed with their size, against the redirection surface
@@ -709,7 +711,7 @@ jobs:
           fi
           for run in 1 2; do
             for mode in drag-left drag-topleft drag-bottomright drag-mixed; do
-              for stall in 0 30; do
+              for stall in 0 30 60 120; do
                 for unbound in 0 1; do
                   PROBE_UNBOUND=$unbound PROBE_STALL_MS=$stall PROBE_SAVE="out\\frames-bound-$unbound-$stall-$mode-$run" ./out/win32_resize_probe.exe $mode > out/bound-$unbound-$stall-$mode-$run.log 2>&1 || true
                 done
@@ -720,7 +722,7 @@ jobs:
           for log in out/bound-[01]-*.log; do
             grep -q 'probe: verdict' "$log" || { echo "$log has no verdict: the probe did not finish" >&2; status=1; }
           done
-          for stall in 0 30; do
+          for stall in 0 30 60 120; do
             for unbound in 0 1; do
               way=$([ $unbound = 0 ] && echo "bound to their size" || echo "redirection surface")
               read -r judged faulty <<<"$(judged_faults out/bound-$unbound-$stall-*.log)"
@@ -736,9 +738,13 @@ jobs:
           echo "drag steps bound to their size: $steps"
           test "$steps" -gt 0 || { echo "no drag step was committed with its size" >&2; status=1; }
           test "$(bound_steps out/bound-1-*.log)" = 0 || { echo "PROBE_UNBOUND=1 left drag steps bound" >&2; status=1; }
-          read -r judged faulty <<<"$(judged_faults out/bound-0-30-*.log)"
-          read -r control control_faulty <<<"$(judged_faults out/bound-1-30-*.log)"
-          bound_drag_gate "$judged" "$faulty" "$control" "$control_faulty" || status=1
+          ladder=()
+          for stall in 30 60 120; do
+            read -r judged faulty <<<"$(judged_faults out/bound-0-$stall-*.log)"
+            read -r control control_faulty <<<"$(judged_faults out/bound-1-$stall-*.log)"
+            ladder+=("$stall" "$judged" "$faulty" "$control" "$control_faulty")
+          done
+          bound_drag_ladder "${ladder[@]}" || status=1
           read -r judged faulty <<<"$(judged_faults out/bound-1-0-*.log)"
           test $((faulty * 50)) -le "$judged" || { echo "the redirection surface: $faulty faulty of $judged judged frames, above 2 %" >&2; status=1; }
           exit $status

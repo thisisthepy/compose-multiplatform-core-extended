@@ -24,5 +24,10 @@ bound_drag_gate 100 2 100 40 > /dev/null; expect 'at 2 %' 0 $?
 bound_drag_gate 100 3 100 40 > /dev/null; expect 'above 2 %' 1 $?
 bound_drag_gate 100 0 100 2 > /dev/null; expect 'a stall that shows nothing' 2 $?
 bound_drag_gate 0 0 100 40 > /dev/null; expect 'nothing judged' 2 $?
+bound_drag_ladder 30 100 0 100 0 60 100 1 100 9 > /dev/null; expect 'the fault shows at the longer stall' 0 $?
+bound_drag_ladder 30 100 0 100 0 60 100 0 100 1 > /dev/null; expect 'the fault shows at no stall' 2 $?
+bound_drag_ladder 30 100 9 100 0 60 100 0 100 9 > /dev/null; expect 'a bound fault where the other way shows none' 1 $?
+bound_drag_ladder 30 100 0 100 9 60 100 9 100 9 > /dev/null; expect 'a bound fault at the longer stall' 1 $?
+bound_drag_ladder 30 0 0 100 9 > /dev/null; expect 'nothing judged on the ladder' 2 $?
 [ "$failures" = 0 ] && echo "bound-drag-gate: all passed"
 exit "$failures"

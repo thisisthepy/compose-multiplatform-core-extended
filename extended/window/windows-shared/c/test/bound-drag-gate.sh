@@ -44,3 +44,28 @@ bound_drag_gate() {
   fi
   echo "bound drag gate: within 2 %"
 }
+
+# bound_drag_ladder (<stall ms> <bound judged> <bound faulty> <unbound judged> <unbound faulty>)...
+#   The gate over several stalls. How long a stall has to be before the redirection surface shows
+#   the fault is the machine's, so it has to show it at one of them, and the bound way has to stay
+#   within 2 % at every one. 0, 1 or 2 as above.
+bound_drag_ladder() {
+  local shown=0 faulty=0 result
+  while [ $# -ge 5 ]; do
+    echo "held $1 ms:"
+    result=0
+    bound_drag_gate "$2" "$3" "$4" "$5" || result=$?
+    if [ "$result" = 0 ]; then shown=1; fi
+    if [ "$2" -gt 0 ] && [ $(($3 * 50)) -gt "$2" ]; then faulty=1; fi
+    shift 5
+  done
+  if [ "$faulty" = 1 ]; then
+    echo "bound drag ladder: the bound way is above 2 % at a stall"
+    return 1
+  fi
+  if [ "$shown" = 0 ]; then
+    echo "bound drag ladder: no stall shows the fault on the redirection surface, so nothing was compared"
+    return 2
+  fi
+  echo "bound drag ladder: the bound way is within 2 % at every stall, and the redirection surface is not at one"
+}
