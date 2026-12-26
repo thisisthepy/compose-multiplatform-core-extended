@@ -1,5 +1,6 @@
 package org.thisisthepy.compose.window.macos
 
+import kotlinx.cinterop.objcPtr
 import org.thisisthepy.compose.window.AppKitCursor
 import org.thisisthepy.compose.window.CursorShape
 import platform.AppKit.NSCursor
@@ -7,7 +8,6 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /**
@@ -18,7 +18,9 @@ class AppKitCursorTest {
     @AfterTest
     fun back_to_the_arrow() = setAppKitCursor(AppKitCursor.Arrow)
 
-    // Written out by name rather than read from the code under test.
+    // Written out by name rather than read from the code under test. Compared by `objcPtr`: every read
+    // of an Objective-C property makes a new Kotlin object for the same `NSCursor`, so `assertSame`
+    // fails on the right cursor.
     private fun named(cursor: AppKitCursor): NSCursor? = when (cursor) {
         AppKitCursor.Arrow -> NSCursor.arrowCursor
         AppKitCursor.PointingHand -> NSCursor.pointingHandCursor
@@ -45,7 +47,7 @@ class AppKitCursorTest {
         for (cursor in AppKitCursor.entries) {
             if (cursor == AppKitCursor.Hidden) continue
             setAppKitCursor(cursor)
-            assertSame(named(cursor), NSCursor.currentCursor, "$cursor")
+            assertEquals(named(cursor).objcPtr(), NSCursor.currentCursor.objcPtr(), "$cursor")
             assertFalse(appKitCursorHidden, "$cursor shows the pointer")
         }
     }
@@ -57,7 +59,7 @@ class AppKitCursorTest {
             if (shape == CursorShape.None) {
                 assertTrue(appKitCursorHidden, "None hides the pointer")
             } else {
-                assertSame(named(shape.appKit), NSCursor.currentCursor, "$shape")
+                assertEquals(named(shape.appKit).objcPtr(), NSCursor.currentCursor.objcPtr(), "$shape")
                 assertFalse(appKitCursorHidden, "$shape shows the pointer")
             }
         }
