@@ -773,11 +773,14 @@ class MacosWindow(
         private fun postPointerAt(event: NSEvent, kind: Int, position: Offset, eventButton: Int = 0) {
             if (kind != WindowEvent.POINTER_EXIT) pointerPlaced = true
             val pressed = NSEvent.pressedMouseButtons.toInt()
+            val type = event.type.toLong()
+            // Only a mouse event has a button number, and only this drag needs it.
+            val dragged = if (type == OTHER_DRAGGED) event.buttonNumber.toInt() else 0
             val given = WindowEvent(
                 kind = kind,
                 x = position.x,
                 y = position.y,
-                buttons = WindowEvent.pointerButtons(pressed, eventButton),
+                buttons = WindowEvent.pointerButtons(heldAtEvent(type, dragged, pressed), eventButton),
                 modifiers = event.modifierFlags.toInt(),
                 keyCode = 0,
                 codePoint = 0,
@@ -1510,6 +1513,28 @@ internal fun eventButtonOfMacButton(buttonNumber: Int): Int = when (buttonNumber
     4 -> WindowEvent.FORWARD_BUTTON
     else -> 0
 }
+
+/**
+ * The buttons held when AppKit's event of [type] happened, from [systemPressed], what the system
+ * has down as the event is read. An application that was busy reads an event late, and by then
+ * the button may have come up or gone down. A plain move is only ever sent with no button down,
+ * and a drag has at least its own ([buttonNumber]), so those two answer for themselves. A scene
+ * told otherwise makes a press or a release of its own, in the wrong place, and drops the real
+ * one as a repeat.
+ */
+internal fun heldAtEvent(type: Long, buttonNumber: Int, systemPressed: Int): Int = when (type) {
+    MOUSE_MOVED -> 0
+    LEFT_DRAGGED -> systemPressed or WindowEvent.PRIMARY_HELD
+    RIGHT_DRAGGED -> systemPressed or WindowEvent.SECONDARY_HELD
+    OTHER_DRAGGED -> if (buttonNumber in 2..4) systemPressed or (1 shl buttonNumber) else systemPressed
+    else -> systemPressed
+}
+
+// NSEventType's numbers.
+private const val MOUSE_MOVED = 5L
+private const val LEFT_DRAGGED = 6L
+private const val RIGHT_DRAGGED = 7L
+private const val OTHER_DRAGGED = 27L
 
 private val CAPTION_RETRY_DELAYS_NANOS = longArrayOf(50_000_000L, 150_000_000L, 300_000_000L)
 

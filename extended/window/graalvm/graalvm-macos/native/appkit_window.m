@@ -939,6 +939,21 @@ void dxc_native_set_cursor(int32_t shape) {
     });
 }
 
+// The buttons held when an event of this type happened, from what the system has down as the event
+// is read. An application that was busy reads an event late, and by then the button may have come
+// up or gone down. A plain move is only ever sent with no button down, and a drag has at least its
+// own. A scene told otherwise makes a press or a release of its own, in the wrong place, and drops
+// the real one as a repeat. The Kotlin/Native window's heldAtEvent is the same.
+static int32_t dxc_held_at_event(NSEventType type, NSInteger button, int32_t pressed) {
+    switch (type) {
+        case NSEventTypeMouseMoved: return 0;
+        case NSEventTypeLeftMouseDragged: return pressed | 1 << 0;
+        case NSEventTypeRightMouseDragged: return pressed | 1 << 1;
+        case NSEventTypeOtherMouseDragged: return button >= 2 && button <= 4 ? pressed | 1 << button : pressed;
+        default: return pressed;
+    }
+}
+
 @implementation DxcView
 
 - (BOOL)acceptsFirstResponder { return YES; }
@@ -960,7 +975,9 @@ void dxc_native_set_cursor(int32_t shape) {
     record.kind = kind;
     record.x = (float)(where.x * scale);
     record.y = (float)(where.y * scale);
-    record.buttons = (int32_t)NSEvent.pressedMouseButtons;
+    // Only a mouse event has a button number; asking a key for it throws.
+    NSInteger button = event.type == NSEventTypeOtherMouseDragged ? event.buttonNumber : 0;
+    record.buttons = dxc_held_at_event(event.type, button, (int32_t)NSEvent.pressedMouseButtons);
     // Control held with the primary button is a right click on this platform, and a
     // trackpad set to click with two fingers sends the right button itself. The release
     // is marked the same as its press, whatever is held by then.

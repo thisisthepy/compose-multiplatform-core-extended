@@ -509,6 +509,42 @@ static void check_secure_text_input(NSWindow *window, void *view_pointer) {
     while (dxc_native_poll_event(&event)) {}
 }
 
+// Nobody holds the mouse here, so a drag is read as in an application that was busy while the
+// button came up. The drags still say the button is held, and a move says none is.
+static void check_late_drag(NSWindow *window, void *view_pointer) {
+    NSView *view = (__bridge NSView *)view_pointer;
+    struct dxc_event event;
+    while (dxc_native_poll_event(&event)) {}
+    NSPoint at = [view convertPoint:NSMakePoint(NSMidX(view.bounds), NSMidY(view.bounds)) toView:nil];
+    NSEventType types[] = {NSEventTypeLeftMouseDown, NSEventTypeLeftMouseDragged, NSEventTypeLeftMouseUp,
+                           NSEventTypeMouseMoved};
+    int kinds[] = {DXC_EVENT_POINTER_DOWN, DXC_EVENT_POINTER_MOVE, DXC_EVENT_POINTER_UP, DXC_EVENT_POINTER_MOVE};
+    int held[] = {0, 1, 0, 0};
+    NSEvent *sent[4];
+    for (int index = 0; index < 4; index++) {
+        sent[index] = [NSEvent mouseEventWithType:types[index] location:at modifierFlags:0 timestamp:0
+                                     windowNumber:window.windowNumber context:nil eventNumber:0
+                                       clickCount:1 pressure:0];
+    }
+    [view mouseDown:sent[0]];
+    [view mouseDragged:sent[1]];
+    [view mouseUp:sent[2]];
+    [view mouseMoved:sent[3]];
+    int heard = 0;
+    while (dxc_native_poll_event(&event)) {
+        if (event.kind != DXC_EVENT_POINTER_DOWN && event.kind != DXC_EVENT_POINTER_UP &&
+            event.kind != DXC_EVENT_POINTER_MOVE) continue;
+        if (heard < 4) {
+            CHECK(event.kind == kinds[heard] && event.buttons == held[heard],
+                  "event %d of a late drag: kind %d, held 0x%x", heard, event.kind, event.buttons);
+        }
+        heard++;
+    }
+    CHECK(heard == 4, "a late drag is four events: %d", heard);
+    CHECK(dxc_held_at_event(NSEventTypeMouseMoved, 0, 1) == 0, "a move read after a later press holds no button");
+    CHECK(dxc_held_at_event(NSEventTypeOtherMouseDragged, 3, 0) == 8, "a drag of the back button holds it");
+}
+
 static int menus_tracked;
 
 // A right click puts up no menu of the window's own while no text menu is set, which is how
@@ -968,6 +1004,7 @@ int main(void) {
         check_function_keys(windows[0], opened[0].view);
         check_editing_shortcuts(windows[0], opened[0].view);
         check_modifier_keys(windows[0], opened[0].view);
+        check_late_drag(windows[0], opened[0].view);
         check_right_click_menus(windows[0], opened[0].view);
         check_secure_text_input(windows[0], opened[0].view);
         check_popup_menu();
