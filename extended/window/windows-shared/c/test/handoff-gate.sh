@@ -2,11 +2,12 @@
 # 22000", #319). Sourced by the workflow and by handoff-gate-test.sh.
 #
 # handoff_build <log>
-#   Prints the Windows build the window logged for itself ("compose-rust: dcomp: ahead commit
-#   lead ... (build N)", from RtlGetVersion on the machine that ran it), or nothing.
+#   Prints the Windows build the window logged for itself as it opened ("compose-rust:
+#   resize-mode: ... (windows build N)", from RtlGetVersion on the machine that ran it), or
+#   nothing.
 handoff_build() {
   { tr -d '\r' < "$1"; } 2>/dev/null |
-    sed -nE 's/.*compose-rust: dcomp: ahead commit lead .* \(build ([0-9]+)\).*/\1/p' | sed -n 1p || true
+    sed -nE 's/.*compose-rust: resize-mode: .* \(windows build ([0-9]+)\).*/\1/p' | sed -n 1p || true
 }
 
 # handoff_gate_run <kind> <log>

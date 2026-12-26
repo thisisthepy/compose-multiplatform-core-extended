@@ -24,8 +24,7 @@ write_log() {
   {
     echo 'compose-rust: dcomp: one path: every size change, drag steps included, painted into the redirection surface'
     if [ "$build" != none ]; then
-      printf 'compose-rust: dcomp: ahead commit lead %s ms before the next composition (build %s)\r\n' \
-        "$([ "$build" -lt 22000 ] && echo 0 || echo 8)" "$build"
+      printf 'compose-rust: resize-mode: every size drawn ahead in WM_NCCALCSIZE (windows build %s)\r\n' "$build"
     fi
     for to in "$@"; do
       printf 'probe: HANDOFF frame 30 phase maximise at 840813.3 ms, handoff to the visual %s ms: picture x 0-631 y 0-471\r\n' "$to"
@@ -74,7 +73,7 @@ expect 2 states none-0
 write_log b0-0 0 0
 expect 2 states b0-0
 # A log with no handoff judge line cannot pass.
-printf 'compose-rust: dcomp: ahead commit lead 0 ms before the next composition (build 20348)\r\n' > "$dir/no-judge"
+printf 'compose-rust: resize-mode: every size drawn ahead in WM_NCCALCSIZE (windows build 20348)\r\n' > "$dir/no-judge"
 expect 2 states no-judge
 # A missing log cannot pass.
 expect 2 states missing
@@ -84,8 +83,7 @@ expect 2 states missing
 # faults and all 5 bounds-wrong frames were HANDOFF frames).
 judged_log() { # <name> <build>: frame 12 (back) a FAULT at a handoff, frame 18 (restore) a FAULT at none, frame 30 (maximise) at a handoff with its strips
   {
-    printf 'compose-rust: dcomp: ahead commit lead %s ms before the next composition (build %s)\r\n' \
-      "$([ "$2" -lt 22000 ] && echo 0 || echo 8)" "$2"
+    printf 'compose-rust: resize-mode: every size drawn ahead in WM_NCCALCSIZE (windows build %s)\r\n' "$2"
     printf 'probe: FAULT frame 12 presented at 608250.9 ms phase back: window right edge x=503 with its strip, bottom edge y=471 WITHOUT its strip out\\f.bmp\r\n'
     printf 'probe: HANDOFF frame 12 phase back at 608250.9 ms, handoff to the visual 608204.1-608234.9 ms: picture x 8-503 y 0-471\r\n'
     printf 'probe: FAULT frame 18 presented at 491578.9 ms phase restore: window right edge x=631 WITHOUT its strip, bottom edge y=471 WITHOUT its strip out\\g.bmp\r\n'

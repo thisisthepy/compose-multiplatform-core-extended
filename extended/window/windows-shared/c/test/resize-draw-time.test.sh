@@ -6,7 +6,7 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
 for ms in 0.80 0.90 1.00 2.00 16.30; do
-  echo "compose-rust: resize-mode: drew 496x720 before the window took it (waiting for WM_SIZE, draw $ms ms, written ahead)"
+  echo "compose-rust: resize-mode: drew 496x720 before the window took it (waiting for WM_SIZE, draw $ms ms, DwmFlush 4.00 ms, 0.00 of it past a composition, at 1.0 ms)"
 done > "$work/probe-dcomp-states-1.log"
 out="$(bash "$here/resize-draw-time.sh" "$work/probe-dcomp-states-1.log")"
 want="resize frame draw on the CPU: 5 frames, median 1.00 ms, 95th percentile 2.00 ms, longest 16.30 ms"

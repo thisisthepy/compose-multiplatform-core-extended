@@ -77,6 +77,14 @@ adds: the window modules, the design systems, the skiko scripts and the packagin
   route's swapchain child, are gone too. The resize probe's gates the GDI route had (the bounds
   judge, the judged drags at 2 %, every drag settling within 2 px) are now DirectComposition's.
 
+- **Fix.** The Windows window's visual comes back only after DWM has composed a new size (#459).
+  Outside a drag it came back in a commit issued just before the window took the size, and DWM
+  took the two as separate changes: the old picture at the new size (run 51955920217, 6 of 988
+  handoffs), or the new picture at the old size (run 51839480431). A maximise, restore or snap
+  now goes the way of a drag step: one `DwmFlush`, the size, and the frame copied into the
+  redirection surface in `WM_SIZE`. The visual follows on a later turn of the message loop. This
+  replaces the commit before the size that the #319 entry below describes, and its 8 ms lead.
+
 - **Fix.** A maximise, restore or snap on the Windows window no longer shows a frame of
   another size (#319). Windows hands out the resize token that binds a commit to the window's
   rectangle only inside the size-move loop; every other size change reached DWM as two

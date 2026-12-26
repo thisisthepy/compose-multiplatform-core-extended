@@ -437,6 +437,10 @@ struct DxcWin {
     int32_t raster_width;
     int32_t raster_height;
     int gpu_return_posted;
+    int visual_return_posted;
+    // When the window was let take the size it now changes to (dxc_now_ms), until the visual is
+    // back; 0 when no size change outside a drag is on.
+    double size_change_began;
     int32_t mode_switches;
     // A CPU frame drawn in WM_NCCALCSIZE for the size the window is about to be given,
     // waiting in the bitmap for WM_SIZE to copy it; and set while that frame is drawn.
@@ -590,6 +594,8 @@ struct DxcWin {
 #define dxc_raster_width (dxc_w->raster_width)
 #define dxc_raster_height (dxc_w->raster_height)
 #define dxc_gpu_return_posted (dxc_w->gpu_return_posted)
+#define dxc_visual_return_posted (dxc_w->visual_return_posted)
+#define dxc_size_change_began (dxc_w->size_change_began)
 #define dxc_mode_switches (dxc_w->mode_switches)
 #define dxc_predrawn (dxc_w->predrawn)
 #define dxc_predrawing (dxc_w->predrawing)
@@ -3329,6 +3335,8 @@ static int dxc_capture_failures;
 static void dxc_capture_step(HWND window);
 // When the last CPU frame was copied into the window.
 #define DXC_WM_GPU_RETURN (WM_APP + 2)
+// Posted from WM_SIZE outside a drag: the visual comes back once DWM has composed the new size.
+#define DXC_WM_VISUAL_RETURN (WM_APP + 4)
 
 /** 1 while resize frames are drawn on the CPU, so the renderer asks for raster pixels. */
 int32_t dxc_native_frame_mode(void) {
@@ -3423,8 +3431,6 @@ int32_t dxc_native_raster_begin(void **pixels, int32_t *row_bytes, int32_t *widt
         return 1;
     }
     GdiFlush();
-    // A new picture: a frame written ahead into the composition surface is not the latest now.
-    dxc_route_drew(&dxc_route_state);
     *pixels = dxc_dib_bits;
     *row_bytes = dxc_dib_width * 4;
     *width = w;
@@ -3965,36 +3971,14 @@ static void dxc_spin_until(double now, double wait) {
     while (dxc_now_ms() < now + wait) YieldProcessor();
 }
 
-/** Lets a composition go by that a drag step's copy could not make (dxc_route_step_wait_ms). */
-static double dxc_drag_step_wait(void) {
+/** Lets a composition go by that the copy of a new size could not make (dxc_route_step_wait_ms). */
+static double dxc_size_step_wait(void) {
     double composed, period;
     if (!dxc_composition_times(&composed, &period)) return 0.0;
     double now = dxc_now_ms();
     double wait = dxc_route_step_wait_ms(now, composed, period, DXC_ROUTE_STEP_NEEDS_MS);
     dxc_spin_until(now, wait);
     return wait;
-}
-
-/**
- * Waits, after the ahead DwmFlush, until the ahead commit's lead before DWM's next composition
- * (dxc_route_commit_lead_ms by this Windows build, dxc_route_commit_wait_ms from
- * DwmGetCompositionTimingInfo); at most one refresh period, nothing where there is no lead or
- * no timing.
- */
-static void dxc_commit_lead_wait(void) {
-    static int looked_up;
-    static double lead;
-    if (!looked_up) {
-        looked_up = 1;
-        uint32_t build = dxc_windows_build();
-        lead = dxc_route_commit_lead_ms(build);
-        fprintf(stderr, "compose-rust: dcomp: ahead commit lead %.0f ms before the next composition (build %u)\n",
-                lead, (unsigned)build);
-    }
-    double composed, period;
-    if (lead <= 0.0 || !dxc_composition_times(&composed, &period)) return;
-    double now = dxc_now_ms();
-    dxc_spin_until(now, dxc_route_commit_wait_ms(now, composed, period, lead));
 }
 
 // The handoffs between the visual and the redirection surface since the window opened, for the
@@ -4096,12 +4080,14 @@ static void dxc_gpu_return(HWND window) {
 }
 
 /**
- * The handoff back to the visual (win32_route.h) where no frame was brought back ahead: in WM_SIZE
- * outside a drag (restored from minimised, a size other than the one drawn ahead) and at
- * WM_EXITSIZEMOVE. Only when the redirection surface holds a frame of the window's size, which is
- * then written into the composition surface (unless it was written ahead) and committed with the
- * visual put back. Frames go back to the GPU on the next turn of the message loop. One when the
- * visual is back.
+ * The handoff back to the visual (win32_route.h): outside a drag once DWM has composed the new
+ * size (dxc_visual_return), and at WM_EXITSIZEMOVE. Only when the redirection surface holds a
+ * frame of the window's size, which is then written into the composition surface and committed
+ * with the visual put back. Frames go back to the GPU on the next turn of the message loop. One
+ * when the visual is back.
+ *
+ * Outside a drag the handoff is noted from the moment the window was let take the size, so the
+ * probe's handoff judge sees every frame of the change and not only those at the commit.
  */
 static int dxc_route_settle(HWND window, const char *why) {
     if (dxc_route_sink_now(&dxc_route_state) != DXC_ROUTE_REDIRECTION || IsIconic(window)) {
@@ -4124,12 +4110,11 @@ static int dxc_route_settle(HWND window, const char *why) {
             return 0;
         }
     }
-    double began = dxc_now_ms();
-    // The same picture, the one in the redirection surface, into the composition surface: already
-    // there when it was written ahead in WM_NCCALCSIZE, otherwise the CPU frame still in the
-    // bitmap, or the GPU frame still in the draw texture.
-    int ahead = dxc_cpu_mode && dxc_route_written_ahead(&dxc_route_state, width, height);
-    int written = ahead || (dxc_cpu_mode ? dxc_comp_upload_bitmap(width, height) : dxc_comp_upload_texture(width, height));
+    double began = dxc_size_change_began > 0.0 ? dxc_size_change_began : dxc_now_ms();
+    dxc_size_change_began = 0.0;
+    // The same picture, the one in the redirection surface, into the composition surface: the CPU
+    // frame still in the bitmap, or the GPU frame still in the draw texture.
+    int written = dxc_cpu_mode ? dxc_comp_upload_bitmap(width, height) : dxc_comp_upload_texture(width, height);
     if (!written || dxc_dcomp_set_shown(dxc_comp, 1) != 0) {
         fprintf(stderr, "compose-rust: route: frames stay in the redirection surface at %dx%d: the frame could "
                         "not be written into the composition surface\n", (int)width, (int)height);
@@ -4144,6 +4129,30 @@ static int dxc_route_settle(HWND window, const char *why) {
     dxc_handoff_note(began, 0, width, height, 1, why);
     dxc_post_gpu_return();
     return 1;
+}
+
+/**
+ * Asks for the visual on a later turn of the message loop (DXC_WM_VISUAL_RETURN), while frames go
+ * to the redirection surface outside a drag.
+ */
+static void dxc_post_visual_return(void) {
+    if (dxc_route_sink_now(&dxc_route_state) != DXC_ROUTE_REDIRECTION || dxc_sizing.dragging ||
+        dxc_visual_return_posted || dxc_window == NULL) {
+        return;
+    }
+    dxc_visual_return_posted = PostMessageW(dxc_window, DXC_WM_VISUAL_RETURN, 0, 0) != 0;
+}
+
+/**
+ * The visual back once DWM has composed the size the window took. A drag that began in between
+ * has it back at its end, and a window minimised in between when it is restored.
+ */
+static void dxc_visual_return(HWND window) {
+    if (dxc_route_sink_now(&dxc_route_state) != DXC_ROUTE_REDIRECTION || dxc_sizing.dragging || IsIconic(window)) {
+        return;
+    }
+    dxc_dwm_flush();
+    dxc_route_settle(window, "DWM has composed the new size");
 }
 
 /**
@@ -4195,11 +4204,13 @@ static void dxc_predraw_resize(HWND window, const RECT *client) {
     dxc_resizing = 0;
     int drawn = dxc_predrawn.width == width && dxc_predrawn.height == height;
     double drawn_ms = dxc_elapsed_ms(started);
-    // A drag step waits for one composition before the window takes it (the one path).
-    int flushed = dragging && drawn ? dxc_dwm_flush() : 0;
+    // One composition is waited for before the window takes the size (the one path).
+    LARGE_INTEGER waiting;
+    QueryPerformanceCounter(&waiting);
+    int flushed = drawn ? dxc_dwm_flush() : 0;
     // The flush can come back just before the next composition, which would then show the new
     // size with the old picture. That one is let go by first.
-    double passed_ms = flushed ? dxc_drag_step_wait() : 0.0;
+    double passed_ms = flushed ? dxc_size_step_wait() : 0.0;
     if (dragging) {
         if (drawn) dxc_drag_predrawn_steps++;
         if (flushed) dxc_drag_flushed_steps++;
@@ -4216,37 +4227,14 @@ static void dxc_predraw_resize(HWND window, const RECT *client) {
         }
         return;
     }
-    // Outside a drag the same frame goes into the composition surface now, while the window still
-    // shows the old size and the visual is off, so the visual comes back right after WM_SIZE with
-    // a commit that waits for nothing (win32_route.h).
-    LARGE_INTEGER writing;
-    QueryPerformanceCounter(&writing);
-    int ahead = drawn && dxc_cpu_mode && dxc_route_ahead(&dxc_route_state) == DXC_ROUTE_WRITE_AHEAD &&
-                dxc_comp_upload_bitmap(width, height);
-    if (ahead) dxc_route_written(&dxc_route_state, width, height);
-    // Then DWM is waited for once, as before every drag step, and the visual comes back with that
-    // frame in a commit not waited for, issued with the lead this Windows build needs, before
-    // the window takes the size about 1.5 ms after this (win32_route.h).
-    int back = 0;
-    if (ahead) {
-        double began = dxc_now_ms();
-        dxc_dwm_flush();
-        dxc_commit_lead_wait();
-        if (dxc_dcomp_set_shown(dxc_comp, 1) == 0) {
-            dxc_comp_show("the frame written ahead, before the window takes its size");
-            dxc_route_back_ahead(&dxc_route_state, width, height);
-            dxc_presented_width = width;
-            dxc_presented_height = height;
-            dxc_handoff_note(began, 0, width, height, 1, "the frame of the new size was written ahead");
-            back = 1;
-        }
-    }
+    // Outside a drag the visual comes back once DWM has composed the new size (dxc_visual_return).
+    // Another size before then belongs to the same change, so the first one's time stays.
+    if (dxc_size_change_began <= 0.0) dxc_size_change_began = dxc_now_ms();
     fprintf(stderr,
             "compose-rust: resize-mode: drew %dx%d before the window took it (%s, draw %.2f ms, %s %.2f ms, "
-            "at %.1f ms)\n",
+            "%.2f of it past a composition, at %.1f ms)\n",
             (int)width, (int)height, drawn ? "waiting for WM_SIZE" : "not drawn", drawn_ms,
-            back ? "written ahead, visual back" : ahead ? "written ahead" : "not written ahead", dxc_elapsed_ms(writing),
-            dxc_now_ms());
+            flushed ? "DwmFlush" : "no DwmFlush", dxc_elapsed_ms(waiting), passed_ms, dxc_now_ms());
     dxc_state_marks[DXC_STATE_READY] = dxc_now_ms();
 }
 
@@ -4559,6 +4547,7 @@ static LRESULT dxc_window_message(HWND window, UINT message, WPARAM wparam, LPAR
         dxc_drag_flushed_steps = 0;
         dxc_drag_started_ms = dxc_now_ms();
         dxc_route_drag(&dxc_route_state, 1);
+        dxc_size_change_began = 0.0;
         dxc_mode("size-move", "off", "on", "WM_ENTERSIZEMOVE");
         // Each step of the drag has to be drawn and presented before DWM shows the new
         // size, so the thread doing it should not lose the CPU to background load.
@@ -4831,14 +4820,10 @@ static LRESULT dxc_window_message(HWND window, UINT message, WPARAM wparam, LPAR
             // a drag is on: during one there is no other place that runs, and outside one
             // the same ordering keeps the frame ahead of the next size. The frame goes into the
             // redirection surface (dxc_raster_copy), which DWM resizes with the window.
-            // Not when the visual came back ahead with this size's frame (WM_NCCALCSIZE).
-            if (dxc_route_copy_on_size(&dxc_route_state, size_width, size_height)) {
-                dxc_draw_resize(size_width, size_height);
-            }
-            // No frame was brought back ahead (restored from minimised, another size than the
-            // one drawn ahead): the visual comes back now, with the frame painted for this size
-            // (dxc_route_settle paints one when there is none). Nothing when it is back already.
-            if (!dxc_sizing.dragging) dxc_route_settle(window, "the size changed with no frame ahead");
+            dxc_draw_resize(size_width, size_height);
+            // Outside a drag the visual comes back once DWM has composed this size. Nothing when
+            // frames go to it already.
+            dxc_post_visual_return();
             dxc_post_gpu_return();
         }
         if (dxc_trace_state > 0) dxc_trace_event(DXC_TRACE_WM_SIZE_RET, (int)LOWORD(lparam), (int)HIWORD(lparam));
@@ -4934,6 +4919,10 @@ static LRESULT dxc_window_message(HWND window, UINT message, WPARAM wparam, LPAR
     case DXC_WM_GPU_RETURN:
         dxc_gpu_return_posted = 0;
         dxc_gpu_return(window);
+        return 0;
+    case DXC_WM_VISUAL_RETURN:
+        dxc_visual_return_posted = 0;
+        dxc_visual_return(window);
         return 0;
     case DXC_WM_ACCESSIBILITY_UPDATE:
         dxc_a11y_update_posted = 0;
@@ -6815,7 +6804,7 @@ static int32_t dxc_open_window(
     dxc_resize_fitted(&dxc_sizing, (int32_t)pixel_width, (int32_t)pixel_height);
     dxc_report_latency = getenv("DXC_REPORT_LATENCY") != NULL;
     fprintf(stderr,
-            "compose-rust: resize-mode: drag steps drawn ahead in WM_NCCALCSIZE, each waits for one composition "
+            "compose-rust: resize-mode: every size drawn ahead in WM_NCCALCSIZE, each waits for one composition "
             "before the size changes (windows build %u)\n",
             (unsigned)dxc_windows_build());
     dxc_log_monitor(window, "the window opened");

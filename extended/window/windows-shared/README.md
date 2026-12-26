@@ -153,33 +153,23 @@ each step of an edge drag), in `win32_route.h`, tested on any OS by `win32_share
    visual is taken off the window (`SetRoot(NULL)`, committed and waited for until DWM has
    taken it). Both sides of that commit show the same picture at the same size and place, so a
    composition between them shows nothing wrong.
-2. **Back to the visual, ahead**, outside a drag, still in `WM_NCCALCSIZE`: the frame of the
-   new size is drawn on the CPU, written into the composition surface, DWM is waited for once
-   (`DwmFlush`, as before every drag step), and the visual is put back with that frame in a
-   commit that is not waited for (`SetRoot(visual)`, `Commit`). Then the window takes the size.
-   DWM composes the new rectangle at its first composition after the window took it, with the
-   old picture (a shrink: the old picture cut, the new area see-through; DWM's own, not
-   user32's copy, run 48244763761), unless the visual's commit of the new frame has been taken
-   by then; it mostly holds the rectangle for that commit, not always. The rectangle follows
-   `WM_NCCALCSIZE` by about 1.5 ms, so a commit issued here cannot land in the old rectangle
-   and is on its way when DWM first composes the new one. When it is issued depends on the
-   Windows build (run 48247728480, 96 size changes a way on each runner): from build 22000
-   (Windows 11, Server 2025) 8 ms before DWM's next composition, which took windows-2025 from
-   5 wrong to 0 and on a real screen (a Windows 11 VM) removed the old picture seen for about
-   27 ms at a left-half snap; below it (Server 2022, Windows 10) right after the `DwmFlush`,
-   where windows-2022 had 0 wrong and the 8 ms lead 9. Run 48230774346, states runs on both runners: back here after a
-   `DwmFlush`, 0 of 96 size changes wrong on windows-2022 and 5 of 96 on windows-2025; with
-   the `DwmFlush` and the visual back after `WM_SIZE`, 5 and 5 of 96; with neither, 5 and 19
-   of 192. Writing the frame after `WM_SIZE` instead made the commit late for nearly half of
-   all size changes (run 48211093663: 295 of 505). `WM_SIZE` then has nothing left to copy for
-   that frame, and the frames go back to the GPU on the next turn of the message loop.
-3. **Every frame of a drag, and a size with no frame ahead**, in `WM_SIZE`: drawn on the CPU
-   at the new size (ahead, in `WM_NCCALCSIZE`, for a drag step) and copied into the
-   redirection surface before the message returns. A drag's frames stay there until
-   `WM_EXITSIZEMOVE`, which puts the visual back with a frame of the size the drag ended at.
-   Outside a drag (restored from minimised, a size other than the one drawn ahead) the visual
-   comes back in `WM_SIZE` itself, with that frame written into the composition surface.
-   Either way both sides show the same picture at the same size.
+2. **The new size**, outside a drag and for every drag step alike: still in `WM_NCCALCSIZE` the
+   frame of the new size is drawn on the CPU into the bitmap, DWM is waited for once
+   (`DwmFlush`), and past its next composition when less than 5 ms is left before it
+   (`dxc_route_step_wait_ms`). Then the window takes the size, and `WM_SIZE` copies the frame
+   into the redirection surface before it returns. The size reaches the window about 1 ms after
+   the wait, so the size and the copy fall between two compositions.
+3. **Back to the visual**, once DWM has composed the new size: outside a drag on a later turn of
+   the message loop (`DXC_WM_VISUAL_RETURN`, after one `DwmFlush`), after a drag at
+   `WM_EXITSIZEMOVE`. The frame is written into the composition surface and committed with the
+   visual, and the commit is waited for. Both sides show the same picture at the same size. The
+   frames go back to the GPU on the next turn of the message loop.
+
+The visual never comes back in the same step as a size (#459). It used to, in a commit issued
+from `WM_NCCALCSIZE` just before the window took the size, and DWM took the two as separate
+changes: run 51955920217 on windows-2022 showed the old picture at the new size at 6 of 988
+handoffs, run 51839480431 the new picture at the old size. Moving the commit earlier or later
+only traded one for the other.
 
 The visual sits above the window's own redirection surface (`CreateTargetForHwnd` with
 `topmost` FALSE puts it above the GDI content and below child windows), so at rest the
@@ -187,8 +177,9 @@ redirection surface is covered and never seen. The probe gates the switches them
 frames composed around each handoff are judged by the bounds judge like every other frame
 (the handoff gate in the workflow).
 
-**What remains below build 22000 (accepted, owner decision 2026-12-11).** With the commit
-issued right after the `DwmFlush` (step 2), Server 2022 and Windows 10 still show about one
+**What remains below build 22000 (accepted, owner decision 2026-12-11).** These numbers are of
+the route before #459, with the commit issued right after the `DwmFlush` and before the size; the
+route above has not been measured yet, and the limits stay as they are until it has. With it, Server 2022 and Windows 10 showed about one
 wrong handoff to the visual in 200: 9 of 1898 over the four windows-2022 runs measured with the
 immediate commit (probe-10's control e0 1 of 416 handoffs; fork-419 1 of 494; fork-426 2 of
 494; run 48755318562 5 of 494, 19 states runs of 26 handoffs each). A run of 494 handoffs shows
@@ -198,7 +189,7 @@ comes back. Holding the commit back on purpose makes it 25 to 40 times worse on 
 (probe-11: 47 of 805, 27 of 813 and 34 of 804 frames wrong for its three delays), and no
 measured change does better than the immediate commit. From build 22000 (windows-2025, the
 8 ms lead) the count stays 0. So the handoff gate reads the Windows build from the window's own
-log (`compose-rust: dcomp: ahead commit lead ... (build N)`, from `RtlGetVersion` on the runner)
+log (`compose-rust: resize-mode: ... (windows build N)`, from `RtlGetVersion` on the runner)
 and, below 22000, allows at most 1 wrong frame at the handoffs and at most 1 wrong handoff in
 each states run, the 30 ms states runs included (`c/test/handoff-gate.sh`); from build 22000 it
 allows none. A run whose log names no build fails the gate. Such a frame is judged once, by the
