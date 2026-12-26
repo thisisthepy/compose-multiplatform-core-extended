@@ -56,6 +56,17 @@ today `1.13.0-rc01-ext.2`.
 `extended/publish-local-all.sh` publishes all of it to the local Maven repository at that
 version, the plugin included.
 
+`1.11.1-ext.1` and `1.11.1-ext.2` cannot be used from Gradle or Amper through a library's
+root (`org.thisisthepy.compose.runtime:runtime` and the like). Their POMs on Maven Central
+lack the `<!-- do_not_remove: published-with-gradle-metadata -->` comment, which is what
+tells Gradle that a `.module` file sits beside the POM. Without it Gradle reads the POM
+alone, a Kotlin Multiplatform root's POM names no target, and the root resolves as an empty
+module: the build fails later, on classes it cannot find. The tool that builds the Central
+bundle rewrote each POM and dropped its comments. From `1.11.1-ext.3` it keeps them, and
+`extended/publish/central_bundle.py` refuses a bundle in which a POM beside a `.module`
+lacks the comment. A version on Central cannot be replaced, so those two stay as they are:
+use `1.11.1-ext.3` or later.
+
 ## Every artifact
 
 Each row is a module's root coordinate. Its targets are published beside it as
