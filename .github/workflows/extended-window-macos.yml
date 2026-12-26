@@ -228,6 +228,30 @@ jobs:
             grep 'window steps, second window' steps.log
           done | tee -a "$GITHUB_STEP_SUMMARY"
 
+      # Whether that time is the program's code being read from disk, and what asking for the file
+      # ahead saves (compose-rust#1250). `purge` empties the file cache before every process, so each
+      # one is a first start: as it is, with the file asked for ahead, and with the file already in
+      # memory, which is the most asking ahead could save. Measured, not a gate.
+      - name: The first window after the file cache is emptied
+        run: |
+          set -euo pipefail
+          kexe="$(find build/tasks -type f -name '*.kexe' -path '*/_macos_linkMacosArm64Test*/*' | head -1)"
+          [ -n "$kexe" ] || { echo "::error::no macos test .kexe under build/tasks"; exit 1; }
+          echo "program: $(stat -f %z "$kexe") bytes"
+          steps() { # <label> <test class>
+            "$kexe" --ktest_filter="*$2*" > steps.log 2>&1 || { cat steps.log; exit 1; }
+            grep 'window steps, first window' steps.log | sed "s/^/$1: /" || { cat steps.log; echo "::error::the steps were not printed"; exit 1; }
+          }
+          for run in 1 2 3 4 5; do
+            sudo purge
+            steps "cold" WindowStepsTest
+            sudo purge
+            steps "cold, asked for ahead" ReadAheadStepsTest
+            sudo purge
+            cat "$kexe" > /dev/null
+            steps "cold, file in memory" WindowStepsTest
+          done | tee -a "$GITHUB_STEP_SUMMARY"
+
       - name: What the test link was given (on failure)
         if: failure()
         run: |

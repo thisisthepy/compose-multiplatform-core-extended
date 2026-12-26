@@ -25,26 +25,40 @@ class WindowStepsTest {
         assertEquals(WindowStep.entries.toList(), stepsOfAWindow("first window"))
         assertEquals(WindowStep.entries.toList(), stepsOfAWindow("second window"))
     }
+}
 
-    private fun stepsOfAWindow(label: String): List<WindowStep> {
-        val started = TimeSource.Monotonic.markNow()
-        val steps = ArrayList<Pair<WindowStep, Long>>()
-        WindowSteps.listener = { step -> steps += step to started.elapsedNow().inWholeMicroseconds }
-        var window: MacosWindow? = null
-        try {
-            window = MacosWindow(name = "window steps", width = 320, height = 200)
-            window.setContent { Box(Modifier.fillMaxSize().background(Color.Red)) }
-        } finally {
-            WindowSteps.listener = null
-            window?.window?.orderOut(null)
-        }
-        var before = 0L
-        val took = steps.joinToString { (step, at) ->
-            val tenths = (at - before) / 100
-            before = at
-            "$step ${tenths / 10}.${tenths % 10}"
-        }
-        println("window steps, $label, ms each: $took; total ${before / 1000}")
-        return steps.map { it.first }
+/**
+ * The same first window with the program's file asked for as it opens, which is what an application
+ * does (compose-rust#1250). CI runs it alone, after emptying the file cache, beside
+ * [WindowStepsTest], whose windows ask for nothing: the difference is what asking ahead saves.
+ */
+class ReadAheadStepsTest {
+    @Test
+    fun a_window_reports_its_steps_with_the_programs_file_asked_for() {
+        NSApplication.sharedApplication()
+        ProgramReadAhead.start()
+        assertEquals(WindowStep.entries.toList(), stepsOfAWindow("first window, file asked for"))
     }
+}
+
+private fun stepsOfAWindow(label: String): List<WindowStep> {
+    val started = TimeSource.Monotonic.markNow()
+    val steps = ArrayList<Pair<WindowStep, Long>>()
+    WindowSteps.listener = { step -> steps += step to started.elapsedNow().inWholeMicroseconds }
+    var window: MacosWindow? = null
+    try {
+        window = MacosWindow(name = "window steps", width = 320, height = 200)
+        window.setContent { Box(Modifier.fillMaxSize().background(Color.Red)) }
+    } finally {
+        WindowSteps.listener = null
+        window?.window?.orderOut(null)
+    }
+    var before = 0L
+    val took = steps.joinToString { (step, at) ->
+        val tenths = (at - before) / 100
+        before = at
+        "$step ${tenths / 10}.${tenths % 10}"
+    }
+    println("window steps, $label, ms each: $took; total ${before / 1000}")
+    return steps.map { it.first }
 }
