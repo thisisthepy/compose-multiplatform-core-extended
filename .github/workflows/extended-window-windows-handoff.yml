@@ -1,0 +1,74 @@
+# Counts how often a size change of the Windows window shows a wrong frame at a handoff between the
+# composition visual and the redirection surface (extended/window/windows-shared, #459).
+#
+# extended-window-windows-shared.yml judges 494 handoffs on each Windows version. The fault it
+# looks for showed about once in 200, so one clean run of it says little. Three parts here add 1482
+# on each version: with none wrong in them, the rate is under 1 in 490 with 95 % confidence.
+# For a change to the handoff; `suites: all` runs it too. The gate stays in the other workflow.
+name: Extended window windows handoff
+
+on:
+  workflow_call: {}
+
+permissions:
+  contents: read
+
+jobs:
+  count:
+    name: Handoff count (${{ matrix.os }}, part ${{ matrix.part }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+        part: [1, 2, 3]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: extended/window/windows-shared
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: extended/window/windows-shared
+
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Build the window and the resize probe
+        shell: cmd
+        run: |
+          mkdir out
+          cl /nologo /c /O2 /std:c11 /W3 /Foout\win32_window.obj c\win32_window.c || exit /b 1
+          cl /nologo /c /O2 /std:c++17 /GR- /EHs-c- /W3 /Foout\win32_dcomp.obj c\win32_dcomp.cpp || exit /b 1
+          cl /nologo /c /O2 /std:c++17 /GR- /EHs-c- /W3 /Foout\win32_direct_manipulation.obj c\win32_direct_manipulation.cpp || exit /b 1
+          cl /nologo /c /O2 /std:c11 /W3 /Foout\win32_file_dialog.obj c\win32_file_dialog.c || exit /b 1
+          cl /nologo /c /O2 /std:c11 /W3 /Foout\win32_notifications.obj c\win32_notifications.c || exit /b 1
+          cl /nologo /c /O2 /std:c11 /W3 /Ic /Foout\win32_media_controls.obj c\win32_media_controls.c || exit /b 1
+          lib /nologo /OUT:out\dxc_win32_window.lib out\win32_window.obj out\win32_dcomp.obj out\win32_direct_manipulation.obj out\win32_file_dialog.obj out\win32_notifications.obj out\win32_media_controls.obj || exit /b 1
+          cl /nologo /std:c11 /W3 /Ic /Icinterop\include /Foout\ c\test\win32_resize_probe.c /Feout\win32_resize_probe.exe /link out\dxc_win32_window.lib d3d12.lib d3d11.lib dxgi.lib dxguid.lib dcomp.lib dwmapi.lib user32.lib gdi32.lib uiautomationcore.lib oleaut32.lib imm32.lib runtimeobject.lib ole32.lib shell32.lib advapi32.lib || exit /b 1
+
+      # The same 19 runs the gate judges: 16 with frames that cost nothing, 3 with 30 ms frames.
+      - name: Maximise, restore and snap, 19 runs
+        shell: bash
+        run: |
+          set -euo pipefail
+          . c/test/handoff-gate.sh
+          for run in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do
+            PROBE_VERBOSE=1 ./out/win32_resize_probe.exe states > out/states-$run.log 2>&1 || true
+          done
+          for run in 1 2 3; do
+            PROBE_VERBOSE=1 PROBE_DRAW_MS=30 ./out/win32_resize_probe.exe states > out/states-30ms-$run.log 2>&1 || true
+          done
+          grep -h 'probe: HANDOFF' out/states-*.log || true
+          status=0
+          line=$(handoff_count 19 out/states-*.log) || status=1
+          echo "$line (${{ matrix.os }}, part ${{ matrix.part }})" | tee -a "$GITHUB_STEP_SUMMARY"
+          exit $status
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-handoff-count-${{ matrix.os }}-${{ matrix.part }}
+          path: extended/window/windows-shared/out/states-*.log
+          if-no-files-found: ignore

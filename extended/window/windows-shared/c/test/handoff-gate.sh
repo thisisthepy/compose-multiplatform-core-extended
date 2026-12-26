@@ -70,3 +70,24 @@ handoff_judged_in() {
   handoff_judged_below_22000 "$1" || { echo 0; return 0; }
   tr -d '\r' < "$1" | sed -nE "s/^probe: HANDOFF frame ([0-9]+) phase ($2) .*/\\1/p" | sort -u | grep -c . || true
 }
+
+# handoff_total <log>...
+#   Prints "<handoffs> <frames at them> <wrong frames>" over the runs.
+handoff_total() {
+  cat "$@" | tr -d '\r' |
+    sed -nE 's/.*probe: handoff judge: ([0-9]+) handoffs .*, ([0-9]+) frames at them, ([0-9]+) wrong.*/\1 \2 \3/p' |
+    awk '{h += $1; f += $2; w += $3} END {print h + 0, f + 0, w + 0}'
+}
+
+# handoff_count <runs> <log>...
+#   For counting how often a handoff goes wrong, not for the gate's limits: prints the total and
+#   returns 0 only when all <runs> runs were judged and no frame at a handoff was wrong, on every
+#   Windows build alike.
+handoff_count() {
+  local runs=$1 judged handoffs frames wrong
+  shift
+  judged=$(cat "$@" | grep -c 'probe: handoff judge:' || true)
+  read -r handoffs frames wrong <<<"$(handoff_total "$@")"
+  echo "handoff count: $judged of $runs runs judged, $handoffs handoffs, $frames frames at them, $wrong wrong"
+  [ "$judged" -eq "$runs" ] && [ "$frames" -gt 0 ] && [ "$wrong" -eq 0 ]
+}
