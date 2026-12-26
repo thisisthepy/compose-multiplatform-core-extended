@@ -57,6 +57,13 @@ class SceneTextInput {
     private var told: FieldText? = null
     private var editedSinceTold = false
 
+    // Whether finished text went in since, and whether the field was seen to keep none of it: a
+    // terminal, which passes what is typed on and holds only a composition. Its caret would read
+    // 0 after every letter, and an input method composing by replacing letters would type each
+    // one apart for good. With no text told of, it goes over to marked text instead.
+    private var insertedSinceTold = false
+    private var keepsNoText = false
+
     suspend fun run(request: PlatformTextInputMethodRequest): Nothing {
         session = request
         editedSinceTold = true
@@ -68,6 +75,8 @@ class SceneTextInput {
             session = null
             isComposing = false
             told = null
+            insertedSinceTold = false
+            keepsNoText = false
             onFieldText?.invoke(null)
             if (masked) onMaskedChanged?.invoke(false)
         }
@@ -82,6 +91,7 @@ class SceneTextInput {
         val taken = takeOut(request, replacing)
         isComposing = false
         editedSinceTold = true
+        if (text.isNotEmpty()) insertedSinceTold = true
         request.onEditCommand(taken + CommitTextCommand(AnnotatedString(text), 1))
     }
 
@@ -155,6 +165,14 @@ class SceneTextInput {
         val request = session ?: return
         if (isMaskedKeyboard(request.imeOptions.keyboardType)) return
         val state = request.state
+        if (state.length > 0) keepsNoText = false else if (insertedSinceTold) keepsNoText = true
+        insertedSinceTold = false
+        if (keepsNoText) {
+            if (editedSinceTold || told != null) say(null)
+            editedSinceTold = false
+            told = null
+            return
+        }
         val selected = state.selection
         val from = maxOf(0, selected.min - FIELD_TEXT_REACH)
         val to = minOf(state.length, selected.min + FIELD_TEXT_REACH)

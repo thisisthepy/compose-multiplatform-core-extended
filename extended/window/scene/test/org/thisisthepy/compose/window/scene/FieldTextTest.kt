@@ -121,6 +121,23 @@ class FieldTextTest {
     }
 
     @Test
+    fun a_field_that_keeps_nothing_of_what_is_typed_has_no_text_to_answer_with() {
+        value = TextFieldValue("")
+        // A terminal: what is typed is passed on, and the field stays empty.
+        open { BasicTextField(value = value, onValueChange = {}, modifier = Modifier.size(180.dp, 80.dp)) }
+        assertEquals(FieldText("", 0, 0, 0), platform.fieldTexts.last(), "empty, and nothing known against it")
+        send(commit("ㅎ"))
+        assertEquals(null, platform.fieldTexts.last())
+        send(commit("ㅏ"))
+        assertEquals(null, platform.fieldTexts.last(), "and it stays so")
+        value = TextFieldValue("text", TextRange(4))
+        host.requestFrame()
+        repeat(4) { host.turn(0) }
+        assertEquals(FieldText("text", 0, 4, 4), platform.fieldTexts.last(), "until it holds text")
+        host.close()
+    }
+
+    @Test
     fun an_unchanged_field_is_told_once_and_a_long_one_only_near_the_caret() {
         value = TextFieldValue("a".repeat(10_000), TextRange(5_000))
         open()
