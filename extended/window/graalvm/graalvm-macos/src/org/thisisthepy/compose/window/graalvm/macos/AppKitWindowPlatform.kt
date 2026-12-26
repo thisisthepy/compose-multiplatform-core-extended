@@ -264,6 +264,8 @@ class AppKitWindowPlatform : WindowPlatform {
         listener?.onContextMenuChosen(chosen)
     }
 
+    override fun startMove(): Boolean = window?.startMove() ?: false
+
     /**
      * The strip the system's buttons sit in and the radius of the window's corners, measured
      * from the window now. While the window is between sizes the last reading stands.

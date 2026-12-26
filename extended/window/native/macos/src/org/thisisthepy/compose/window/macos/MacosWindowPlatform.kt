@@ -428,6 +428,8 @@ class MacosWindowPlatform(
         listener?.onContextMenuChosen(chosen)
     }
 
+    override fun startMove(): Boolean = window?.startMove() ?: false
+
     /**
      * The strip the system's buttons sit in and the radius of the window's corners, measured
      * from the window now, as the native image's window answers.

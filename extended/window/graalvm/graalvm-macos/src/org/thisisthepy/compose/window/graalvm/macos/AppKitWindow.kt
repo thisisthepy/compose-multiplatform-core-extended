@@ -824,6 +824,12 @@ private external fun nativePopupMenu(
 @CFunction("dxc_native_popup_menu_close")
 private external fun nativePopupMenuClose()
 
+@CFunction("dxc_native_window_start_move")
+private external fun nativeStartMove(view: Pointer?): Int
+
+/** Makes the press held on this window a press on its title bar. False when none is held. */
+internal fun NativeWindow.startMove(): Boolean = nativeStartMove(WordFactory.pointer(view)) != 0
+
 @CFunction("dxc_native_context_menu")
 private external fun nativeContextMenu(view: Pointer?, items: CCharPointer?): Int
 

@@ -276,6 +276,90 @@ static void check_backing_change(NSWindow *window, void *view_pointer) {
 
 // A press reaches the queue dated by NSEvent.timestamp, and the double-click interval is the
 // system's. A press read after a slow frame is still dated when it was made.
+static int moves_begun;
+static NSPoint moved_from;
+static void count_move(NSWindow *window, NSEvent *down) {
+    moves_begun++;
+    moved_from = window.frame.origin;
+    CHECK(down.type == NSEventTypeLeftMouseDown && down.windowNumber == window.windowNumber,
+          "the system is given a press in the window it moves");
+}
+
+// Where the test says the pointer is. The real one may be in the menu bar, where the system lets
+// no window go.
+static NSPoint test_pointer;
+static NSPoint pointer_of_test(void) { return test_pointer; }
+
+static NSEvent *primary(NSEventType type, NSWindow *window, NSPoint at, NSEventModifierFlags flags) {
+    return [NSEvent mouseEventWithType:type location:at modifierFlags:flags
+                             timestamp:NSProcessInfo.processInfo.systemUptime
+                          windowNumber:window.windowNumber context:nil
+                           eventNumber:0 clickCount:1 pressure:type == NSEventTypeLeftMouseUp ? 0 : 1];
+}
+
+/** How many events of [kind] wait in the queue, which this empties. */
+static int queued(int32_t kind) {
+    struct dxc_event event;
+    int count = 0;
+    while (dxc_native_poll_event(&event)) if (event.kind == kind) count++;
+    return count;
+}
+
+// The window moves by a press the scene gives it and by no other, and the scene is told once
+// that the press ended, whether or not the system hands its release back.
+static void check_title_bar_press(NSWindow *window, void *view_pointer) {
+    DxcView *view = (__bridge DxcView *)view_pointer;
+    CHECK(!view.mouseDownCanMoveWindow, "AppKit moves the window by any press on the content");
+    CHECK(!view.superview.mouseDownCanMoveWindow, "AppKit moves the window by a press on the view that holds the content");
+    dxc_move_window = count_move;
+    moves_begun = 0;
+    NSRect frame = window.frame;
+    NSPoint at = [view convertPoint:NSMakePoint(NSMidX(view.bounds), 8) toView:nil];
+    NSEvent *down = primary(NSEventTypeLeftMouseDown, window, at, 0);
+    NSEvent *drag = primary(NSEventTypeLeftMouseDragged, window, at, 0);
+    NSEvent *up = primary(NSEventTypeLeftMouseUp, window, at, 0);
+    queued(0);
+
+    CHECK(dxc_native_window_start_move(view_pointer) == 0, "a move began with no press held");
+    [view mouseDown:down];
+    [view mouseDragged:drag];
+    [view mouseUp:up];
+    CHECK(moves_begun == 0, "a drag nobody gave to the window moved it");
+    CHECK(queued(DXC_EVENT_POINTER_UP) == 1, "a plain drag ends with one release");
+
+    [view mouseDown:down];
+    CHECK(dxc_native_window_start_move(view_pointer) == 1, "a held press was refused");
+    [view mouseUp:up];
+    CHECK(moves_begun == 0, "a click that never moved began a move");
+    CHECK(queued(DXC_EVENT_POINTER_UP) == 1, "a click given to the window ends with one release");
+
+    [view mouseDown:down];
+    dxc_native_window_begin_drag(0);
+    NSPoint pressed = [window convertPointToScreen:at];
+    test_pointer = NSMakePoint(pressed.x + 12, pressed.y - 9);
+    dxc_pointer_on_screen = pointer_of_test;
+    [view mouseDragged:drag];
+    CHECK(moves_begun == 1, "the drag began %d move(s)", moves_begun);
+    NSPoint press = [window convertPointToScreen:at];
+    CHECK(fabs(press.x - test_pointer.x) < 1 && fabs(press.y - test_pointer.y) < 1,
+          "the pressed point is not under the pointer: %.0f, %.0f against %.0f, %.0f",
+          press.x, press.y, test_pointer.x, test_pointer.y);
+    CHECK(NSEqualPoints(moved_from, window.frame.origin), "the window was moved after the system took it");
+    CHECK(queued(DXC_EVENT_POINTER_UP) == 1, "the scene does not hear that the press ended");
+    [view mouseDragged:drag];
+    [view mouseUp:up];
+    CHECK(moves_begun == 1 && queued(DXC_EVENT_POINTER_UP) == 0, "the end of the move reached the scene twice");
+
+    NSEvent *menu = primary(NSEventTypeLeftMouseDown, window, at, NSEventModifierFlagControl);
+    [view mouseDown:menu];
+    CHECK(dxc_native_window_start_move(view_pointer) == 0, "a control click moved the window");
+    [view mouseUp:up];
+    queued(0);
+    [window setFrame:frame display:NO];
+    dxc_move_window = dxc_system_moves_window;
+    dxc_pointer_on_screen = dxc_system_pointer;
+}
+
 static void check_event_time(NSWindow *window, void *view_pointer) {
     NSView *view = (__bridge NSView *)view_pointer;
     struct dxc_event event;
@@ -855,6 +939,7 @@ int main(void) {
         check_appearance(windows[0]);
         check_backing_change(windows[0], opened[0].view);
         check_event_time(windows[0], opened[0].view);
+        check_title_bar_press(windows[0], opened[0].view);
         check_scroll_phases(windows[0], opened[0].view);
         check_function_keys(windows[0], opened[0].view);
         check_editing_shortcuts(windows[0], opened[0].view);
