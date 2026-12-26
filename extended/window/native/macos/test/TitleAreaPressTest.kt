@@ -58,6 +58,8 @@ class TitleAreaPressTest {
         NSApplication.sharedApplication()
         val window = MacosWindow(name = "title area release", width = 200, height = 120)
         try {
+            // The view goes into the window here, and a press has a place on the screen only then.
+            window.initWindow()
             var moves = 0
             window.systemMovesWindow = { moves++ }
             val heard = mutableListOf<Int>()
