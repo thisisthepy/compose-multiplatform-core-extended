@@ -101,6 +101,17 @@ expect_out() { # <want> <what> <command...>
     failures=$((failures + 1))
   fi
 }
+# Counting over many runs: every wrong frame counts, on every build, and a run that is missing fails.
+expect_out "78 78 1" "the total of three runs" handoff_total "$dir/b20348-0" "$dir/b20348-1" "$dir/b26100-0"
+count() { # <want status> <what> <runs> <log name>...
+  local want=$1 what=$2 runs=$3 got=0
+  shift 3
+  handoff_count "$runs" "${@/#/$dir/}" > /dev/null || got=$?
+  [ "$got" = "$want" ] || { echo "handoff_count, $what: wanted $want, got $got" >&2; failures=$((failures + 1)); }
+}
+count 0 "two clean runs" 2 b20348-0 b26100-0
+count 1 "one wrong frame below build 22000" 2 b20348-0 b20348-1
+count 1 "a run without a judge line" 2 b20348-0 no-judge
 judged_log j20348 20348
 expect_out 1 "faults judged at handoffs, build 20348" handoff_judged_faults "$dir/j20348"
 expect_out 1 "handoff frames in back, build 20348" handoff_judged_in "$dir/j20348" 'left-half|back'

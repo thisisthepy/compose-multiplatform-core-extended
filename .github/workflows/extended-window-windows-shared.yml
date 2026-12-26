@@ -465,9 +465,7 @@ jobs:
           set -euo pipefail
           . c/test/handoff-gate.sh
           logs=$(ls out/probe-dcomp-states-?.log out/probe-dcomp-states-??.log out/probe-dcomp-states-30ms-?.log)
-          read -r handoffs frames wrong <<<"$(grep -h 'probe: handoff judge:' $logs |
-            sed -nE 's/.*judge: ([0-9]+) handoffs .*, ([0-9]+) frames at them, ([0-9]+) wrong.*/\1 \2 \3/p' |
-            awk '{h += $1; f += $2; w += $3} END {print h + 0, f + 0, w + 0}')"
+          read -r handoffs frames wrong <<<"$(handoff_total $logs)"
           changes=$(cat $logs | grep -cE 'probe: phase (maximise|restore|left-half|back) at' || true)
           echo "handoff gate: $handoffs handoffs in $changes size changes, $frames frames at them, $wrong wrong"
           grep -h 'probe: HANDOFF' $logs | head -20 || true

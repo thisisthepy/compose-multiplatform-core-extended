@@ -3997,6 +3997,32 @@ static void dxc_commit_lead_wait(void) {
     dxc_spin_until(now, dxc_route_commit_wait_ms(now, composed, period, lead));
 }
 
+// When the ahead commit was issued against the compositor's own frames, for DXC_REPORT_LATENCY:
+// after the DwmFlush, after the commit, and when the window has its size. Printed only then, so
+// that nothing is written between the commit and the size.
+enum { DXC_AHEAD_FLUSHED, DXC_AHEAD_COMMITTED, DXC_AHEAD_SIZED, DXC_AHEAD_MARKS };
+static struct {
+    double at, last, next;
+} dxc_ahead_marks[DXC_AHEAD_MARKS];
+static int dxc_ahead_marked;
+
+static void dxc_ahead_mark(int mark) {
+    if (!dxc_report_latency || (mark == DXC_AHEAD_SIZED && !dxc_ahead_marked)) return;
+    dxc_ahead_marks[mark].at = dxc_now_ms();
+    if (!dxc_dcomp_frame_times(dxc_comp, &dxc_ahead_marks[mark].last, &dxc_ahead_marks[mark].next)) {
+        dxc_ahead_marks[mark].last = dxc_ahead_marks[mark].next = 0.0;
+    }
+    dxc_ahead_marked = mark == DXC_AHEAD_COMMITTED;
+    if (mark != DXC_AHEAD_SIZED) return;
+    fprintf(stderr, "compose-rust: route: ahead times");
+    static const char *const names[DXC_AHEAD_MARKS] = {"flushed", "committed", "sized"};
+    for (int i = 0; i < DXC_AHEAD_MARKS; i++) {
+        fprintf(stderr, "%s %s %.2f last %.2f next %.2f", i > 0 ? "," : "", names[i], dxc_ahead_marks[i].at,
+                dxc_ahead_marks[i].last, dxc_ahead_marks[i].next);
+    }
+    fprintf(stderr, " ms\n");
+}
+
 // The handoffs between the visual and the redirection surface since the window opened, for the
 // resize probe's handoff judge (dxc_native_route_handoffs).
 #define DXC_HANDOFFS_MAX 1024
@@ -4231,9 +4257,11 @@ static void dxc_predraw_resize(HWND window, const RECT *client) {
     if (ahead) {
         double began = dxc_now_ms();
         dxc_dwm_flush();
+        dxc_ahead_mark(DXC_AHEAD_FLUSHED);
         dxc_commit_lead_wait();
         if (dxc_dcomp_set_shown(dxc_comp, 1) == 0) {
             dxc_comp_show("the frame written ahead, before the window takes its size");
+            dxc_ahead_mark(DXC_AHEAD_COMMITTED);
             dxc_route_back_ahead(&dxc_route_state, width, height);
             dxc_presented_width = width;
             dxc_presented_height = height;
@@ -4832,6 +4860,7 @@ static LRESULT dxc_window_message(HWND window, UINT message, WPARAM wparam, LPAR
             // the same ordering keeps the frame ahead of the next size. The frame goes into the
             // redirection surface (dxc_raster_copy), which DWM resizes with the window.
             // Not when the visual came back ahead with this size's frame (WM_NCCALCSIZE).
+            dxc_ahead_mark(DXC_AHEAD_SIZED);
             if (dxc_route_copy_on_size(&dxc_route_state, size_width, size_height)) {
                 dxc_draw_resize(size_width, size_height);
             }

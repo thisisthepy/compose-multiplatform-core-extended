@@ -329,6 +329,20 @@ extern "C" void dxc_dcomp_wait(dxc_dcomp *comp) {
     }
 }
 
+extern "C" int dxc_dcomp_frame_times(dxc_dcomp *comp, double *last, double *next) {
+    if (comp == nullptr || comp->device == nullptr) {
+        return 0;
+    }
+    DCOMPOSITION_FRAME_STATISTICS frames = {};
+    if (FAILED(comp->device->GetFrameStatistics(&frames)) || frames.timeFrequency.QuadPart == 0) {
+        return 0;
+    }
+    double unit = 1000.0 / static_cast<double>(frames.timeFrequency.QuadPart);
+    *last = static_cast<double>(frames.lastFrameTime.QuadPart) * unit;
+    *next = static_cast<double>(frames.nextEstimatedFrameTime.QuadPart) * unit;
+    return 1;
+}
+
 extern "C" void dxc_dcomp_release(dxc_dcomp *comp) {
     if (comp == nullptr) {
         return;
