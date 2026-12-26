@@ -58,10 +58,6 @@ enum {
 // which is the same number the renderer is willing to send.
 #define DXC_ELEMENT_CAPACITY 256
 
-// The shapes a pointer may take, in the order both sides agree on: arrow, hand, text,
-// crosshair, and the two resize arrows.
-#define DXC_CURSOR_SHAPES 6
-
 struct dxc_event {
     int32_t kind;
     float x;
@@ -197,9 +193,13 @@ static XSyncValue dxc_sync_value;
 static int dxc_sync_owed;
 
 // Made once each and kept, because a cursor is a server resource and the scene asks for
-// one whenever the pointer crosses into something new.
-static Cursor dxc_cursors[DXC_CURSOR_SHAPES];
-static int32_t dxc_cursor_shape = -1;
+// one whenever the pointer crosses into something new: one per glyph of the X cursor font,
+// and the blank one that hides the pointer. dxc_cursor_glyph is the glyph the pointer has
+// (-1 hidden), DXC_CURSOR_UNSET before any.
+#define DXC_CURSOR_UNSET INT32_MIN
+static Cursor dxc_cursors[XC_num_glyphs];
+static Cursor dxc_blank_cursor;
+static int32_t dxc_cursor_glyph = DXC_CURSOR_UNSET;
 
 // The newest tree the scene pushed. Kept rather than published: what answers a reader on
 // this desktop is AT-SPI, which is its own work and is not here yet, and holding the tree
@@ -1886,36 +1886,62 @@ int32_t dxc_native_soak_state(void) {
     return 0;
 }
 
+/** A cursor of one clear pixel, which is how X hides the pointer over a window. */
+static Cursor dxc_make_blank_cursor(void) {
+    static const char clear = 0;
+    Pixmap pixmap = XCreateBitmapFromData(dxc_display, dxc_window, &clear, 1, 1);
+    XColor black;
+    memset(&black, 0, sizeof black);
+    Cursor cursor = XCreatePixmapCursor(dxc_display, pixmap, pixmap, &black, &black, 0, 0);
+    XFreePixmap(dxc_display, pixmap);
+    return cursor;
+}
+
 /**
- * Sets the shape of the pointer over the window.
- *
- * The scene decides what shape a thing under the pointer asks for and what crosses is a
- * number, so the names of this server's cursors are known only here. A shape this does not
- * have becomes the arrow, which is what a pointer over something unremarkable looks like.
+ * Sets the pointer over the window by its CSS keyword (#283, FR-47.1): [glyph] is
+ * CursorShape.x11Font, a glyph of the X cursor font, or -1 (CursorShape.None) to hide the
+ * pointer. Which glyph a keyword takes is common's table alone; a number that is no glyph is
+ * the arrow, which is what a pointer over something unremarkable looks like.
  */
-void dxc_native_set_cursor(int32_t shape) {
-    static const unsigned int fonts[DXC_CURSOR_SHAPES] = {
-        XC_left_ptr, XC_hand2, XC_xterm, XC_crosshair,
-        XC_sb_h_double_arrow, XC_sb_v_double_arrow,
-    };
+void dxc_native_set_cursor_font(int32_t glyph) {
     if (dxc_display == NULL || dxc_window == None) {
         return;
     }
-    if (shape < 0 || shape >= DXC_CURSOR_SHAPES) {
-        shape = 0;
+    if (glyph != -1 && (glyph < 0 || glyph >= XC_num_glyphs)) {
+        glyph = XC_left_ptr;
     }
     // The scene asks on every crossing, and a pointer moving across a row of links asks
     // for the hand it already has. Answering that with a request to the server would be
     // traffic on the thread the frames are drawn from.
-    if (shape == dxc_cursor_shape) {
+    if (glyph == dxc_cursor_glyph) {
         return;
     }
-    if (dxc_cursors[shape] == None) {
-        dxc_cursors[shape] = XCreateFontCursor(dxc_display, fonts[shape]);
+    Cursor cursor;
+    if (glyph < 0) {
+        if (dxc_blank_cursor == None) {
+            dxc_blank_cursor = dxc_make_blank_cursor();
+        }
+        cursor = dxc_blank_cursor;
+    } else {
+        if (dxc_cursors[glyph] == None) {
+            dxc_cursors[glyph] = XCreateFontCursor(dxc_display, (unsigned int)glyph);
+        }
+        cursor = dxc_cursors[glyph];
     }
-    XDefineCursor(dxc_display, dxc_window, dxc_cursors[shape]);
-    dxc_cursor_shape = shape;
+    XDefineCursor(dxc_display, dxc_window, cursor);
+    dxc_cursor_glyph = glyph;
     XFlush(dxc_display);
+}
+
+/**
+ * The six shapes of the scene's older pointer call (arrow, hand, text, crosshair, left-right
+ * and up-down resize, 0 to 5), each the glyph it is; anything else is the arrow.
+ */
+void dxc_native_set_cursor(int32_t shape) {
+    static const int32_t six[] = {
+        XC_left_ptr, XC_hand2, XC_xterm, XC_crosshair, XC_sb_h_double_arrow, XC_sb_v_double_arrow,
+    };
+    dxc_native_set_cursor_font(shape >= 0 && shape < 6 ? six[shape] : XC_left_ptr);
 }
 
 /**

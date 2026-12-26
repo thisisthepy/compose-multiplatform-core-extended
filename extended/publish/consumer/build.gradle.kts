@@ -21,9 +21,11 @@ repositories {
 kotlin {
     jvm()
     linuxX64()
+    mingwX64()
     sourceSets {
         jvmMain.dependencies { implementation(providers.gradleProperty("jvm").get()) }
         linuxX64Main.dependencies { implementation(providers.gradleProperty("linuxX64").get()) }
+        mingwX64Main.dependencies { implementation(providers.gradleProperty("mingwX64").get()) }
         // A design system's root, which each target finds its own component of through the
         // root's Gradle module metadata, and the fork's Compose under it.
         providers.gradleProperty("designSystem").orNull?.let { coordinate ->
@@ -45,7 +47,7 @@ val jetbrainsStubs = setOf(
 )
 
 tasks.register("checkResolution") {
-    val configurations = listOf("jvmRuntimeClasspath", "linuxX64CompileKlibraries").map { configurations.getByName(it) }
+    val configurations = listOf("jvmRuntimeClasspath", "linuxX64CompileKlibraries", "mingwX64CompileKlibraries").map { configurations.getByName(it) }
     doLast {
         val problems = mutableListOf<String>()
         for (configuration in configurations) {

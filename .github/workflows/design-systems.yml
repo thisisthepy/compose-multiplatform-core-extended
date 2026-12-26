@@ -64,6 +64,13 @@ jobs:
             runs-on: ubuntu-latest
             compose: linuxX64
             test: false
+          # Compiled, not run: a Windows executable is linked with MSVC, on Windows. Kotlin/Native
+          # compiles the klibs on a Mac, where skiko for mingwX64 is built too, after a first
+          # Compose target has fetched the toolchain it needs.
+          - platform: mingwX64
+            runs-on: macos-15-intel
+            compose: macosArm64 mingwX64
+            test: false
           # Compiled, not run: a browser test loads skiko's wasm module, which arrives
           # truncated on this runner. Built one module at a time, because every module's
           # wasm test app unpacks skiko's runtime into the same directory, and two of them

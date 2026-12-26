@@ -218,7 +218,7 @@ if [[ $full_host -eq 1 ]]; then
     for target in $targets; do
         case "$target" in
             desktop) platforms="$platforms, jvm" ;;
-            macosArm64|linuxX64|iosArm64|iosSimulatorArm64|wasmJs) platforms="$platforms, $target" ;;
+            macosArm64|linuxX64|mingwX64|iosArm64|iosSimulatorArm64|wasmJs) platforms="$platforms, $target" ;;
         esac
     done
     echo "==> 3b. the design systems: $platforms"

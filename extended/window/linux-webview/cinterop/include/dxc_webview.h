@@ -43,7 +43,10 @@ enum {
     DXC_WEBVIEW_BRIDGE = 6,
     // Tab left the view: `success` 1 for next, 0 for previous.
     DXC_WEBVIEW_FOCUS_LEAVING = 7,
-    // A web content process ended: `text` says how.
+    // The process that ran the page ended or stopped answering, taking the page with it: `text`
+    // says how. The view never comes back; the caller destroys it (webview-host.md §4.1). A
+    // process the system restarts by itself with the page still showing (an iframe's, the
+    // GPU's) is not reported.
     DXC_WEBVIEW_PROCESS_GONE = 8,
     // A custom-scheme request, answered with dxc_webview_respond or dxc_webview_fail under
     // `id`: `url`, `method`, `headers` ("Name: value" lines joined by "\n"), `body` of
@@ -155,7 +158,9 @@ int32_t dxc_webview_source(dxc_webview *view, char *text, int32_t capacity);
 // asks for no answer.
 void dxc_webview_evaluate(dxc_webview *view, const char *script, int64_t id);
 void dxc_webview_set_zoom(dxc_webview *view, double factor);
-// Keyboard focus into the view: 0 programmatic, 1 toward its first element, 2 its last.
+// Keyboard focus into the view: 0 programmatic, 1 toward its first element, 2 its last. The
+// view takes the system's keyboard focus; the element is the system's where it chooses one
+// from the direction (WebView2, WebKitGTK), and the bridge script's after this on every system.
 void dxc_webview_focus(dxc_webview *view, int32_t direction);
 
 // Answers the custom-scheme request `id`. From any thread; once; dropped after
@@ -163,6 +168,13 @@ void dxc_webview_focus(dxc_webview *view, int32_t direction);
 void dxc_webview_respond(dxc_webview *view, int64_t id, int32_t status, const char *headers,
                          const uint8_t *body, int64_t body_length);
 void dxc_webview_fail(dxc_webview *view, int64_t id);
+// Answers the custom-scheme request `id` with the file at `path` (UTF-8), as dxc_webview_respond
+// would with its bytes: `status` and `headers` with the whole file, read by the calling thread.
+// A `path` that is not a regular file this process can read (nothing, a folder, a device, a pipe)
+// is answered 404 with no headers and no body. Which file is the caller's to decide (common's
+// WebViewFolder, docs/webview-host.md §8.2); this only reads it. From any thread; once.
+void dxc_webview_respond_file(dxc_webview *view, int64_t id, int32_t status, const char *headers,
+                              const char *path);
 
 // Takes the view down: every request still waiting is cancelled (and reported), then the view
 // goes. The caller detached it from the native view slots first. No callback comes after this

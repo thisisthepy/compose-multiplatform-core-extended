@@ -110,11 +110,12 @@ says so), so any Compose application can open a window through it.
 | Module | Artifact | Platforms | What it is |
 |---|---|---|---|
 | `common` | `org.thisisthepy.compose.window:common` | JVM, Android, `macosArm64`, `iosArm64`, `iosSimulatorArm64`, `linuxX64`, `linuxArm64`, `mingwX64` | `WindowPlatform`, the event, state and policy types, and the rules every platform layer shares. No toolkit and no Compose |
-| `scene` | `org.thisisthepy.compose.window:scene` | JVM, `macosArm64`, `linuxX64`, `linuxArm64` | Hosts a Compose scene in a window opened through `WindowPlatform`: the frame loop; pointer, key and IME text routed through Compose's platform text input; the caption (`LocalWindowCaption`, the window buttons it draws where the platform has none, moving and resizing from them); and the semantics handed to the platform's accessibility bridge while a reader listens, with a reader's actions run back on the controls |
+| `scene` | `org.thisisthepy.compose.window:scene` | JVM, `macosArm64`, `linuxX64`, `linuxArm64`, `mingwX64` | Hosts a Compose scene in a window opened through `WindowPlatform`: the frame loop; pointer, key and IME text routed through Compose's platform text input; the caption (`LocalWindowCaption`, the window buttons it draws where the platform has none, moving and resizing from them); and the semantics handed to the platform's accessibility bridge while a reader listens, with a reader's actions run back on the controls |
 | `native/macos` | `org.thisisthepy.compose.window:native-macos` | `macosArm64` | The Kotlin/Native window: AppKit, Metal, the native text and edit menus, the window chrome |
 | `apple-webview` | `org.thisisthepy.compose.window:apple-webview` | `macosArm64`, `iosArm64`, `iosSimulatorArm64` | `AppleWebViewHost`: the system's WKWebView, one body of Kotlin for macOS and iOS, behind `common`'s `WebViewHost`, placed in a native view slot (docs/webview-host.md). Apart from `native/macos`; WebKit is not linked but loaded by the first webview, so an application that shows no web content never loads it (#384) |
 | `native/linux` | `org.thisisthepy.compose.window:native-linux` | `linuxX64`, `linuxArm64` | The Kotlin/Native window: Xlib, GLX, XIM, and AT-SPI over D-Bus |
 | `native/linux-scene` | `org.thisisthepy.compose.window:native-linux-scene` | `linuxX64`, `linuxArm64` | `x11WindowSurface`, the GL surface a `scene` draws into on the Kotlin/Native X11 window. Apart from `native/linux` so the window links no scene |
+| `native/windows` | `org.thisisthepy.compose.window:native-windows` | `mingwX64` | The Compose scene on the Kotlin/Native Win32 window of `windows-shared`: `windowsWindowSurface` (Skia over Direct3D 12, a CPU frame during a live resize) and `runWindowsWindow`. Published by the `windows` job of "Extended publish" (docs/native-windows.md) |
 | `graalvm/graalvm-macos` | `org.thisisthepy.compose.window:graalvm-macos` | JVM (native image) | The AppKit window for a native image: `appkit_window.m` and its Kotlin side, and `appKitWindowSurface`, the Metal surface a `scene` draws into |
 | `graalvm/graalvm-linux` | `org.thisisthepy.compose.window:graalvm-linux` | JVM (native image) | The X11 window for a native image: `x11_window.c` and its Kotlin side, and `x11WindowSurface`, the GL surface a `scene` draws into |
 | `graalvm/graalvm-windows` | `org.thisisthepy.compose.window:graalvm-windows` | JVM (native image) | The Win32 window for a native image: the `@CFunction` calls into `windows-shared`'s `win32_window.c`, the window object, the frame door and the upcall a resize draws through. It times its own frames from a monotonic `FrameClock` |
@@ -393,9 +394,10 @@ without the suffix is refused. `extended/publish-local-all.sh` publishes all of 
 
 skiko keeps JetBrains' group, because every Compose module asks for it there, except for the
 patched skiko-awt, which is this fork's `org.thisisthepy.compose.skiko:skiko-awt`. Each variant of
-its metadata declares only its own coordinate (Amper accepts nothing else). The fork's desktop
-modules depend on it instead of on JetBrains' skiko, so only one skiko-awt reaches a class path;
-its natives are JetBrains' runtime jars at `0.156.1`.
+its metadata declares only its own coordinate (Amper accepts nothing else). The fork's modules
+all depend on `org.thisisthepy.compose.skiko:skiko`, a root that sends the desktop to it and the
+other targets to JetBrains' klibs, so only one skiko-awt reaches a class path and shared code
+sees `org.jetbrains.skia`; its natives are JetBrains' runtime jars at `0.156.1`.
 
 The libraries are on Maven Central:
 
@@ -449,14 +451,13 @@ dry run: the same bundle, signed with a key made for that run, checked the way C
 it, and uploaded nowhere.
 
 Sonatype counts every file and byte a namespace uploads in a month, and a version on Central is
-never replaced, so a release carries what its consumers use, not everything the build makes:
+never replaced. What that decides:
 
-- The targets in the workflow's `CENTRAL_SKIP_TARGETS` (tvOS and watchOS) are built, because the libraries' shared metadata names them, and left out of the bundle
-  (`central_bundle.py stage --skip-target`); the roots then list only the targets that are
-  there, so a consumer on a left-out target is told the module does not support it. A dispatch
-  with `all_targets` publishes every target. No target upstream publishes the UI stack for is
-  ever left out, Kotlin/JS and Wasm included, since the fork is a drop-in for upstream Compose
-  Multiplatform: `extended/publish/check_skip_targets.py` fails the plan job on one.
+- A release carries every target upstream publishes, tvOS and watchOS included since 1.13.0-ext.1
+  (they were left out until 1.13.0-rc01-ext.2), since the fork is a drop-in for upstream Compose
+  Multiplatform. The workflow's `CENTRAL_SKIP_TARGETS` can name a target to build and leave out of
+  the bundle (`central_bundle.py stage --skip-target`). It names none, and
+  `extended/publish/check_skip_targets.py` fails the plan job on a target upstream publishes.
 - Each file gets the `.md5` and `.sha1` Central requires and its `.asc`, not the optional
   `.sha256` and `.sha512` (`central_bundle.py sign --all-checksums` writes them).
 - Javadoc jars are empty, as Central allows; sources jars are the real ones.

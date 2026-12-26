@@ -56,6 +56,17 @@ today `1.13.0-rc01-ext.2`.
 `extended/publish-local-all.sh` publishes all of it to the local Maven repository at that
 version, the plugin included.
 
+`1.11.1-ext.1` and `1.11.1-ext.2` cannot be used from Gradle or Amper through a library's
+root (`org.thisisthepy.compose.runtime:runtime` and the like). Their POMs on Maven Central
+lack the `<!-- do_not_remove: published-with-gradle-metadata -->` comment, which is what
+tells Gradle that a `.module` file sits beside the POM. Without it Gradle reads the POM
+alone, a Kotlin Multiplatform root's POM names no target, and the root resolves as an empty
+module: the build fails later, on classes it cannot find. The tool that builds the Central
+bundle rewrote each POM and dropped its comments. From `1.11.1-ext.3` it keeps them, and
+`extended/publish/central_bundle.py` refuses a bundle in which a POM beside a `.module`
+lacks the comment. A version on Central cannot be replaced, so those two stay as they are:
+use `1.11.1-ext.3` or later.
+
 ## Every artifact
 
 Each row is a module's root coordinate. Its targets are published beside it as
@@ -73,11 +84,10 @@ linuxX64 and linuxArm64 for the modules it always has. `extended/publish/check_t
 reads the catalogue and this table and fails the publish workflow when the bundle lacks a root,
 a target's component, the root's variant for it, or a row of this table.
 
-A release on Maven Central leaves out tvOS and watchOS (`CENTRAL_SKIP_TARGETS` in `.github/workflows/extended-publish.yml`; a dispatch with
-`all_targets` publishes them too). They are built, and the roots on Central list only the
-targets the release carries. The check skips the same targets. See "Releases on Maven Central"
-in README.md. It never leaves out a target upstream publishes the UI stack for (js and wasmJs
-included): `extended/publish/check_skip_targets.py` fails the publish workflow on one.
+A release on Maven Central leaves out no target upstream publishes, and
+`extended/publish/check_skip_targets.py` fails the publish workflow on one. Until
+1.13.0-rc01-ext.2 the releases had no tvOS or watchOS; they go in from 1.13.0-ext.1. See
+"Releases on Maven Central" in README.md.
 
 | Line | JetBrains, Compose Multiplatform 1.13.0-rc01 | This fork |
 |---|---|---|
@@ -163,21 +173,22 @@ the publish workflow when one of them is missing from the bundle.
 
 ## What is not renamed, and why
 
-- **skiko.** `extended/skiko` builds skiko for `mingwX64` and as a static archive from
-  JetBrains' sources with a patch, into a local repository, under JetBrains' own
-  `org.jetbrains.skiko`. It is not published by this fork, and every Compose module asks for
-  skiko by that coordinate.
-- **skiko-awt** is the exception among the skiko artifacts: the patched jar (the AWT switch) is
-  this fork's, `org.thisisthepy.compose.skiko:skiko-awt:1.13.0-rc01-ext.2`, from
+- **skiko's klibs.** Every target but the desktop and `mingwX64` uses JetBrains' own
+  `org.jetbrains.skiko:skiko-<target>:0.156.1`. What this fork publishes is the module Compose
+  asks for, `org.thisisthepy.compose.skiko:skiko:1.13.0-rc01-ext.2`: JetBrains' root with the
+  desktop variants pointing at this fork's `skiko-awt`, and `mingwX64` variants, which JetBrains'
+  lacks, pointing at this fork's `skiko-mingwx64`
+  (`extended/skiko/publish-skiko-root.py`). `extended/skiko/repoint-skiko.py` changes every
+  module of this fork from JetBrains' root to this one, in the local repository and in the
+  Central bundle. One module for every target is what lets a source set shared by the desktop
+  and a native target use `org.jetbrains.skia` with no skiko dependency of its own;
+  `extended/publish/central_bundle.py validate` refuses a module still on JetBrains' root.
+- **skiko-awt** is the patched jar (the AWT switch),
+  `org.thisisthepy.compose.skiko:skiko-awt:1.13.0-rc01-ext.2`, from
   `extended/skiko/build-skiko-awt.sh`. Each variant of its Gradle module metadata declares one
-  capability, its own coordinate, because Amper accepts no other. To keep JetBrains' skiko-awt
-  off a class path, `extended/skiko/repoint-desktop-skiko.py` changes this fork's `*-desktop`
-  modules from `org.jetbrains.skiko:skiko` (their Gradle module metadata) and
-  `org.jetbrains.skiko:skiko-awt` (their POM) to this skiko-awt, in the local repository and in
-  the Central bundle; `extended/publish/central_bundle.py validate` refuses a second capability
-  on any variant and a desktop module still on JetBrains' skiko. Kotlin/Native and web modules
-  keep skiko. Its natives are JetBrains'
-  `skiko-awt-runtime-*` jars at `0.156.1`, and its packages are skiko's own.
+  capability, its own coordinate, because Amper accepts no other, and `validate` refuses a
+  second. Its natives are JetBrains' `skiko-awt-runtime-*` jars at `0.156.1`, and its packages
+  are skiko's own.
 - **Stubs this fork depends on from JetBrains.** Some modules depend on JetBrains artifacts
   at fixed versions that carry no classes and only point at androidx (the runtime and the
   like).

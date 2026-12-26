@@ -87,4 +87,12 @@ interface PlatformRootForTest : RootForTest {
         scaleGestureFactor: Float = 1f,
         panGestureOffset: Offset = Offset.Zero,
     )
+
+    // extended: lets ui-test's cancel() reach the content (#196).
+    /**
+     * Cancel ongoing pointer input in the content, as Android's ACTION_CANCEL does.
+     *
+     * @see ComposeScene.cancelPointerInput
+     */
+    fun cancelPointerInput()
 }

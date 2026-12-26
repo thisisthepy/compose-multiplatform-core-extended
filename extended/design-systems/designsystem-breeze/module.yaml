@@ -4,7 +4,7 @@
 
 product:
   type: kmp/lib
-  platforms: [ jvm, android, iosArm64, iosSimulatorArm64, macosArm64, linuxX64, wasmJs ]
+  platforms: [ jvm, android, iosArm64, iosSimulatorArm64, macosArm64, linuxX64, mingwX64, wasmJs ]
 
 dependencies:
   - //designsystem: exported

@@ -7,6 +7,11 @@
 
 ### Compose 모듈 (`org.thisisthepy.compose`)
 
+- **고친 것.** skiko 타깃(데스크톱, 네이티브, 웹)의 `ui-test` 에서 `performTouchInput` 과
+  `performMouseInput` 의 `cancel()` 이 Android 의 `ACTION_CANCEL` 처럼 콘텐츠의 제스처를 취소합니다. 눌린
+  포인터는 소비된 up 으로 끝나므로 `tryAwaitRelease()` 가 false 를 돌려주고 탭은 일어나지 않습니다. 이전에는
+  아무 일도 하지 않았습니다. 취소 뒤의 마우스 이벤트는 눌린 상태가 아닙니다. (#196)
+
 - **변경.** Skia 데이터로 만드는 글꼴은 이제 ui-skiko 의 `SkiaDataFont(identity, getData, weight,
   style, variationSettings)` 입니다. `Font(identity, data, weight, style)` 를 대신합니다. 글꼴은
   typeface 를 읽을 때마다 데이터를 요청하고 직접 보관하지 않으므로, Compose 의 캐시에 글꼴이 남아
@@ -14,15 +19,74 @@
 
 ### 창 모듈 (`org.thisisthepy.compose.window`)
 
+- **수정.** Kotlin/Native macOS 창이 `MacosWindow.onElements` 를 다시 부릅니다. 리더에 요소 목록이
+  주어질 때마다 전체 목록을 넘깁니다. 선언만 되어 있고 불리지 않았습니다 (#228).
+
+- **기능.** macOS 창이 CSS cursor 키워드로 포인터를 정합니다 (#301). Kotlin/Native 의
+  `MacosWindow.setCursorShape(CursorShape)` 와 GraalVM 의 `setPointerShape(CursorShape)`
+  (C `dxc_native_set_cursor_appkit`) 가 `CursorShape.appKit` 이 가리키는 `NSCursor` 를 씁니다. 세로 I-beam,
+  컨텍스트 메뉴, 드래그 복사와 링크, 금지, 한쪽 방향 크기 조절까지 포함하고, `None` 이면 포인터를 숨깁니다.
+  여섯 모양의 `setPointerShape(Int)` 는 그대로입니다.
+
+- **기능.** GraalVM Linux 와 Windows 창이 CSS cursor 키워드로 포인터를 정합니다 (#283).
+  `X11Window.setCursorShape(CursorShape)` 는 `CursorShape.x11Font` 가 가리키는 X 커서 폰트 글리프를 새 C
+  함수 `dxc_native_set_cursor_font` 로, `Win32GraalWindow.setCursorShape(CursorShape)` 는
+  `CursorShape.win32Idc` 가 가리키는 시스템 커서를 `dxc_native_set_cursor_id` 로 씁니다. Kotlin/Native 창과 같은
+  표와 같은 호출입니다. 모든 키워드가 제 모양을 갖고, `None` 이면 포인터를 숨깁니다. 여섯 모양의
+  `setCursor(Int)` 는 그대로입니다.
+
+- **기능.** 웹뷰가 호출을 받는지 알립니다. `WebView.state` 가 `WebViewState.Creating`, `Ready`, `Gone` 중
+  하나이고, `WebViewListener.onStateChanged` 가 바뀔 때마다 `onReady`, `onFailed`, `onProcessGone` 보다 먼저
+  알립니다. Ready 가 아니면 `focus` 와 `destroy` 말고는 아무 일도 하지 않고, `evaluateJavaScript` 는 바로
+  실패합니다. 페이지의 프로세스가 끝날 때 돌던 스크립트는 그 이유와 함께 실패합니다. 프로세스가 끝난 뷰는
+  모든 시스템에서 다시 Ready 가 되지 않습니다. 없애고 새로 만듭니다. WebView2 는 iframe, GPU, 도우미 프로세스가
+  끝난 것을 더 이상 `onProcessGone` 으로 알리지 않습니다. 페이지가 그대로 있기 때문입니다. Creating 동안 요청한
+  `focus` 는 Ready 가 된 뒤 `onReady` 다음에 합니다. `focus(Next)` 와 `focus(Previous)` 는 모든 시스템에서
+  페이지의 첫 요소나 마지막 요소에 포커스를 둡니다. `WebView` 에 `state` 가 새로 생겼으므로 포크 밖의 구현은
+  이것을 더해야 합니다. `window/docs/webview-host.md` §4.1, §5 를 보세요. (#360)
+
+- **기능.** 웹뷰 호스트가 `WebViewConfig.allowedOrigins` 를 받습니다 (#357): 호스트와 말을 주고받는
+  페이지의 출처(origin)들로, `scheme://host[:port]` 꼴입니다. 다른 페이지의 메시지는 `onMessage` 에
+  닿지 않고, `postMessage` 도 그 페이지에 아무것도 보내지 않습니다. 기본값 null 은 예전처럼
+  애플리케이션 자신의 출처이고, 집합을 주면 그것이 목록 전부입니다. 형식이 틀린 출처는 config 를
+  만들 때 실패합니다.
+
+- **기능.** 웹뷰 호스트가 로컬 폴더를 내어줍니다, `WebViewConfig.folder = WebViewFolder(path, origin)`
+  (#359). `file://` 이 아니라 `site://app` 같은 사용자 정의 스킴의 출처에서: 폴더 아래의 파일만, GET
+  에만, 확장자에 따른 `Content-Type` 으로 답하고, 폴더·없는 파일·폴더를 벗어나는 경로는 목록 없이
+  404 입니다. C 계약에 `dxc_webview_respond_file` 이 더해져 모든 백엔드와 네이티브 이미지가 구현하고,
+  `NativeWebViewCalls` 에 `respondFile` 이 더해졌습니다: 직접 구현한 곳은 이것을 더해야 합니다.
+
+- **수정.** 캡션 막대의 버튼에서 시작한 끌기가 macOS 창을 옮기면서 버튼까지 누르던 문제를 Kotlin/Native
+  창과 GraalVM 창에서 고쳤습니다 (#432). 이제 두 창은 장면이 `startMove()` 로 넘긴 누름으로만 움직입니다.
+  창은 포인터가 움직이면 누른 지점을 포인터 아래에 둔 채 따라가고, 두 번 클릭하면 시스템 설정에서 제목
+  막대에 고른 동작을 합니다. 시스템이 포인터를 가져갈 때 장면은 누름이 끝났다는 알림을 받습니다. GraalVM
+  창에서 아무 일도 하지 않던 `dxc_native_window_begin_drag(0)` 도 같은 일을 합니다.
+
 - **수정.** `common` 을 JVM 전용 모듈로도 컴파일할 수 있습니다 (#441). `Win32Idc` 를 Objective-C 헤더에서
   빼던 주석은 Kotlin 이 공통 소스에서만 받으므로, 주석 대신 `internal` 로 바꿨습니다. 커서 번호는
   `CursorShape.win32Idc` 로 읽습니다.
+
+- **수정.** GraalVM macOS 창도 Kotlin/Native 창처럼 전체 화면에서 빈 툴바를 숨깁니다. 그래서 내용 위를
+  덮는 불투명한 띠가 생기지 않습니다. 전체 화면이 끝나거나 들어가지 못할 때까지 제목 표시줄이 없다고
+  알립니다 (compose-rust#1170).
+
+- **기능.** `native/windows`(새 모듈, `org.thisisthepy.compose.window:native-windows`, `mingwX64`):
+  `windows-shared` 의 Kotlin/Native Win32 창 위의 Compose 장면입니다. `windowsWindowSurface` 는 창의
+  스왑체인에 Direct3D 12 위의 Skia 로 그리고, 가장자리를 끄는 동안은 창의 비트맵에 CPU 로 그립니다.
+  `runWindowsWindow` 는 `runMacosWindow` 처럼 창을 열고 돌립니다. `scene` 에 `mingwX64` 가 더해지고,
+  `Win32WindowPlatform.nativeWindow` 가 연 `Win32NativeWindow` 를 줍니다. "Extended publish" 워크플로는
+  새 `windows` 잡(windows-2022)에서 `native-windows` 와 `windows-shared` 를 배포하고 번들에 둘 다
+  요구합니다. `window/docs/native-windows.md` 를 보세요. (#343)
+- **수정.** Windows 창에서 새 크기의 그리기 텍스처를 만들지 못하면, 그 크기를 다음 프레임들이 다시
+  요청합니다(연속 세 번까지). 전에는 창이 다른 크기를 받을 때까지 그 크기를 잃었습니다.
+  `dxc_native_frame_begin` 에서 스왑체인 리핏이 거부된 경우를 다루던 분기와 그 로그는 지웠습니다.
+  DirectComposition 한 경로에서는 그 분기에 들어갈 일이 없습니다.
 
 - **수정.** 창 모듈과 디자인 시스템의 모든 klib에 짧은 이름을 줍니다(`window-common`,
   `window-apple-webview`, `designsystem-cupertino`). 짧은 이름이 없으면, 공개 Kotlin에 이 형식이 나오는
   iOS 앱이나 프레임워크의 Objective-C 헤더에 Maven 좌표가 콜론까지 그대로 들어가 컴파일되지
   않았습니다 (compose-rust#1233).
-
 - **수정.** Kotlin/Native macOS 창이 창 크기를 끌어서 바꾼 마지막 프레임 뒤에도 화면 낭독기에 위치를
   알립니다. 지금까지는 디스플레이 시계가 그린 프레임만 알려서, 그 뒤로 그리는 것이 없으면 낭독기에
   옛 위치가 남았습니다 (compose-rust#1148).
@@ -34,9 +98,6 @@
   시작하고 끝나는지 받습니다. 단계는 재구성, 레이아웃, 그리기이고, 데스크톱 창에서는 버퍼를 화면에 넘기는
   단계도 있습니다. iOS 와 웹을 포함해 툴킷이 그리는 모든 창에서 동작합니다 (compose-rust#1146).
 
-- **수정.** GraalVM macOS 창도 Kotlin/Native 창처럼 전체 화면에서 빈 툴바를 숨깁니다. 그래서 내용 위를
-  덮는 불투명한 띠가 생기지 않습니다. 전체 화면이 끝나거나 들어가지 못할 때까지 제목 표시줄이 없다고
-  알립니다 (compose-rust#1170).
 - **기능.** 가려진(비밀번호) 텍스트 필드를 그렇게 다룹니다 (#416, 접근성은 #392). 필드의 입력 세션이
   시작될 때 장면이 `ImeOptions.keyboardType`(Password 또는 NumberPassword)을 읽어 새
   `WindowPlatform.setMaskedTextInput(true)` 를, 끝나면 `false` 를 부릅니다. macOS 창(Kotlin/Native 와
@@ -54,14 +115,40 @@
   (밝은 모드 `0x73CEE7CE`, 어두운 모드 `0x4D7ABD7A`)를 ARGB 로 그대로 씁니다. Liquid Glass 는
   Cupertino 의 값을 씁니다. (#415)
 
+- **추가.** 모든 디자인 시스템을 포크의 Windows 타깃인 `mingwX64` 로도 배포합니다. 지금까지는 창과 Compose 는 있는데
+  디자인 시스템은 없어서 Windows Kotlin/Native 애플리케이션이 가져다 쓸 수 없었습니다. adaptive 테마는 Windows 에서
+  Fluent 를 고릅니다.
+
 ### 배포
 
+- **수정.** 데스크톱과 네이티브 타깃이 함께 쓰는 코드에서, skiko 의존성을 따로 적지 않아도
+  `ui-graphics` 를 통해 `org.jetbrains.skia` 를 쓸 수 있습니다(#436). 데스크톱 모듈은 포크의
+  `skiko-awt` 를, 나머지는 JetBrains 의 `skiko` 를 가리켰는데, 공유 코드에는 모든 타깃이 같은
+  모듈에서 받는 것만 보입니다. 이제 모든 모듈이 `org.thisisthepy.compose.skiko:skiko` 를 가리키고, 이
+  루트가 데스크톱은 포크의 `skiko-awt` 로, `mingwX64` 는 포크의 `skiko-mingwx64` 로, 나머지는 JetBrains
+  의 klib 으로 보냅니다. `mingwX64` 모듈의 POM 도 JetBrains 가 배포하지 않는 좌표 대신 이
+  `skiko-mingwx64` 를 가리킵니다.
 - **고친 것.** Maven Central 릴리스에 Kotlin/JS 를 다시 담습니다(#325). 1.11.1-ext.6 은 `js` 를 뺐으므로
   (`CENTRAL_SKIP_TARGETS`) Kotlin/JS 소비자는 "No matching variant" 를 받았고, Gradle 플러그인의 JS 통합
   테스트 12개가 실패했습니다. 이 포크는 업스트림 Compose Multiplatform 을 그대로 대신하므로, 업스트림이
   UI 스택을 내는 타깃(desktop, macosArm64, iosArm64, iosSimulatorArm64, js, wasmJs)을 릴리스가 빼면
-  `extended/publish/check_skip_targets.py` 가 배포 워크플로의 계획 단계를 실패시킵니다. tvOS, watchOS 는
-  그대로 뺍니다.
+  `extended/publish/check_skip_targets.py` 가 배포 워크플로의 계획 단계를 실패시킵니다.
+- **더한 것.** Maven Central 릴리스에 업스트림처럼 `runtime`, `runtime-saveable`, `navigation-common`,
+  `navigation-runtime` 의 tvOS 와 watchOS(`tvosArm64`, `tvosSimulatorArm64`, `watchosArm64`, `watchosArm32`,
+  `watchosSimulatorArm64`)를 담습니다(#434).
+
+### 포크 빌드
+
+- **검사.** 전체 공개 API 검사(`check-public-api.yml`, ci.yml 의 `check_public_api`)가 Windows
+  (`mingwX64`)를 포함한 모든 타깃의 klib 덤프를 검사합니다. mingwX64 용 skiko 의 Kotlin 절반을
+  (`extended/skiko/build-skiko-mingw.sh --kotlin-only`) 빌드한 뒤 어떤 타깃도 끄지 않고 `jbApiCheck` 를
+  실행합니다. mingwX64 타깃이 있는 모듈은 collection, runtime 계열, ui 계열(ui-backhandler, ui-skiko 포함),
+  animation, animation-core, foundation, foundation-layout, material, material-icons-core, material-ripple,
+  material3, material3-ripple, 그리고 여기서 빌드하는 lifecycle, navigationevent, navigation3 모듈이며, 각 klib
+  덤프(`api/*.klib.api`)는 `mingwX64` 를 적습니다. Material 의 navigation, adaptive 계열, navigation suite,
+  material3-window-size-class, animation-graphics, navigation-compose 는 Linux 타깃이 없는 것과 같이(f6cc96d)
+  mingwX64 타깃이 없습니다. Windows 변형이 없는 아티팩트를 요구하기 때문입니다.
+  `extended/compose/tests/public-api-mingw.test.sh` 가 이를 지키고, 검사가 먼저 실행합니다 (#120).
 
 ## 1.13.0-rc01-ext.2 (2026-12-05)
 

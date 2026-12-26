@@ -34,9 +34,9 @@ that would make it do so: that is what lets it be published on its own.
 
 Every module is published to Maven Central with the rest of this fork, on its one version line
 (`1.11.1-ext.N`, the version in the root `gradle.properties`), for `jvm`, `android`, `iosArm64`,
-`iosSimulatorArm64`, `macosArm64`, `linuxX64` and `wasmJs`. A consumer names the root; each target
+`iosSimulatorArm64`, `macosArm64`, `linuxX64`, `mingwX64` and `wasmJs`. A consumer names the root; each target
 finds its own component (`<artifact>-jvm`, `-android`, `-iosarm64`, `-iossimulatorarm64`,
-`-macosarm64`, `-linuxx64`, `-wasmjs`) through the root's Gradle module metadata:
+`-macosarm64`, `-linuxx64`, `-mingwx64`, `-wasmjs`) through the root's Gradle module metadata:
 
     implementation("org.thisisthepy.compose.designsystem:designsystem-material3:1.11.1-ext.N")
 
@@ -57,7 +57,7 @@ The project carries its own Amper wrapper, so a JDK is all it needs. From this d
     ./kotlin build                      # every platform the host can build
     ./kotlin test -p jvm                # tests on the JVM
     ./kotlin build -p iosSimulatorArm64 # one platform: jvm, android, iosArm64,
-                                        # iosSimulatorArm64, macosArm64, linuxX64 or wasmJs
+                                        # iosSimulatorArm64, macosArm64, linuxX64, mingwX64 or wasmJs
 
 On Windows use `kotlin.bat`. The Gradle build at the root of this repository does not see
 this project, and this project does not see it.

@@ -26,6 +26,10 @@ import org.thisisthepy.compose.window.NativeWebViewHost
 import org.thisisthepy.compose.window.NativeWebViewSettings
 import org.thisisthepy.compose.window.NativeWebViewSink
 import java.io.ByteArrayInputStream
+import java.io.File
+import java.io.FileInputStream
+import java.io.IOException
+import java.io.InputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicLong
 
@@ -381,8 +385,26 @@ private class AndroidView(
         webView.requestFocus(if (direction == 2) View.FOCUS_UP else View.FOCUS_DOWN)
     }
 
-    override fun respond(id: Long, status: Int, headers: String, body: ByteArray) {
-        val waiting = synchronized(lock) { pending.remove(id) } ?: return
+    override fun respond(id: Long, status: Int, headers: String, body: ByteArray) =
+        answer(id, status, headers, ByteArrayInputStream(body))
+
+    // The WebView worker that waits for the answer reads the stream; nothing is read here.
+    override fun respondFile(id: Long, status: Int, headers: String, path: String) {
+        val stream = try {
+            File(path).takeIf { it.isFile }?.let { FileInputStream(it) }
+        } catch (e: IOException) {
+            null
+        } catch (e: SecurityException) {
+            null
+        }
+        if (stream == null) answer(id, 404, "", ByteArrayInputStream(ByteArray(0))) else answer(id, status, headers, stream)
+    }
+
+    private fun answer(id: Long, status: Int, headers: String, body: InputStream) {
+        val waiting = synchronized(lock) { pending.remove(id) } ?: run {
+            body.close()
+            return
+        }
         val fields = headers.split('\n').mapNotNull { line ->
             val colon = line.indexOf(':')
             if (colon <= 0) null else line.substring(0, colon).trim() to line.substring(colon + 1).trim()
@@ -396,7 +418,7 @@ private class AndroidView(
             status,
             reasonPhrase(status),
             fields,
-            ByteArrayInputStream(body),
+            body,
         )
         waiting.done.countDown()
         onMain { emit(NativeWebViewEvent.RESOURCE_DONE, id = id) }

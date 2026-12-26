@@ -24,6 +24,7 @@ jobs:
         with:
           sparse-checkout: |
             extended/compose
+            extended/window/kotlin
             extended/skiko
             extended/publish-local-all.sh
             extended/dev-version.sh
@@ -61,6 +62,9 @@ jobs:
       - name: The Maven mirror in skiko's build (extended/skiko/maven-mirror.init.gradle)
         run: extended/compose/tests/skiko-mirror-init.test.sh
 
+      - name: No workflow pipes nm into grep -q
+        run: extended/compose/tests/workflow-pipes.test.sh
+
       - name: Every workflow running the Gradle build names the Maven mirror
         run: extended/compose/tests/ci-mirror.test.sh
 
@@ -76,5 +80,5 @@ jobs:
       - name: republish-skiko-mingw.py
         run: extended/skiko/tests/republish-skiko-mingw.test.sh
 
-      - name: republish-skiko-awt.py and repoint-desktop-skiko.py
+      - name: republish-skiko-awt.py, publish-skiko-root.py and repoint-skiko.py
         run: extended/skiko/tests/republish-skiko-awt.test.sh

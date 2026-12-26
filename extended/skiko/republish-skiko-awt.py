@@ -14,7 +14,8 @@ Usage: republish-skiko-awt.py <from-dir> <to-dir> <upstream-version> <group> <ve
   renamed, and every variant declaring one capability: its own coordinate. Amper accepts a
   variant only when its capabilities are empty or exactly the module's own coordinate, so a
   second (JetBrains') capability left it with no usable variant. What keeps JetBrains' skiko-awt
-  off a class path is repoint-desktop-skiko.py, which points this fork's desktop modules here.
+  off a class path is repoint-skiko.py, which points this fork's modules at a root whose JVM
+  variant is this.
 
 Checksum sidecars are left out: they are of the files before renaming.
 """

@@ -7,6 +7,11 @@ adds: the window modules, the design systems, the skiko scripts and the packagin
 
 ### Compose modules (`org.thisisthepy.compose`)
 
+- **Fix.** In `ui-test` on skiko targets (desktop, native, web), `cancel()` in
+  `performTouchInput` and `performMouseInput` cancels the gesture in the content as Android's
+  `ACTION_CANCEL` does: the pressed pointers end with a consumed up, so `tryAwaitRelease()` returns
+  false and no tap fires. It was a no-op. A mouse event after the cancel is not pressed. (#196)
+
 - **Changed.** A font made from Skia data is `SkiaDataFont(identity, getData, weight, style,
   variationSettings)` in ui-skiko, in place of `Font(identity, data, weight, style)`. It asks for
   the data each time a typeface is loaded and keeps none, so its owner can let go of the file while
@@ -15,9 +20,66 @@ adds: the window modules, the design systems, the skiko scripts and the packagin
 
 ### Window modules (`org.thisisthepy.compose.window`)
 
+- **Fix.** The Kotlin/Native macOS window calls `MacosWindow.onElements` again, with the whole
+  element list each time the reader is given one; it had been declared and never called (#228).
+
+- **Feature.** The macOS windows set the pointer by CSS cursor keyword (#301): the Kotlin/Native
+  `MacosWindow.setCursorShape(CursorShape)` and the GraalVM `setPointerShape(CursorShape)`
+  (C `dxc_native_set_cursor_appkit`) set the `NSCursor` that `CursorShape.appKit` names, vertical
+  I-beam, contextual menu, drag copy and link, not-allowed and the one-sided resizes included, and
+  hide the pointer for `None`. The six-shape `setPointerShape(Int)` is unchanged for its callers.
+
+- **Feature.** The GraalVM Linux and Windows windows set the pointer by CSS cursor keyword
+  (#283): `X11Window.setCursorShape(CursorShape)` sets the X cursor font glyph
+  `CursorShape.x11Font` names through the new C `dxc_native_set_cursor_font`, and
+  `Win32GraalWindow.setCursorShape(CursorShape)` the system cursor `CursorShape.win32Idc` names
+  through `dxc_native_set_cursor_id`, the tables and calls the Kotlin/Native windows use. Every
+  keyword has its shape, and `None` hides the pointer. The six-shape `setCursor(Int)` is
+  unchanged for its callers.
+
+- **Feature.** A webview says whether it takes calls: `WebView.state` is `WebViewState.Creating`,
+  `Ready` or `Gone`, and `WebViewListener.onStateChanged` reports each change before `onReady`,
+  `onFailed` or `onProcessGone`. Calls other than `focus` and `destroy` do nothing unless Ready,
+  and `evaluateJavaScript` then fails at once; a script still running when the page's process
+  ends fails with why. A view whose process ended is Gone for good on every system: destroy it
+  and create another. WebView2 no longer reports an iframe's, the GPU's or a helper process's
+  ending as `onProcessGone`, since the page stays. A `focus` asked for while Creating is done once
+  the view is Ready, after `onReady`; `focus(Next)` and `focus(Previous)` put the page's first or
+  last element in focus on every system. `WebView` has a new member, `state`: an implementation
+  outside the fork adds it. See `window/docs/webview-host.md` §4.1 and §5. (#360)
+
+- **Feature.** The webview host takes `WebViewConfig.allowedOrigins` (#357): the origins whose
+  pages talk to the host, as `scheme://host[:port]`. A message from any other page never reaches
+  `onMessage`, and `postMessage` sends it nothing. Null, the default, keeps the application's own
+  origins as before; a set is the whole list. A malformed origin fails the config.
+
+- **Feature.** The webview host serves a local folder, `WebViewConfig.folder =
+  WebViewFolder(path, origin)` (#359), at a custom origin such as `site://app`, never as `file://`:
+  only files under the folder, to GET, with a `Content-Type` from the extension; a folder, a
+  missing file or a path that leaves it is 404, with no listing. The C contract adds
+  `dxc_webview_respond_file`, which every backend and the native image implement, and
+  `NativeWebViewCalls` adds `respondFile`: an implementation of its own must add it.
+
+- **Fix.** A drag that starts on a button in a caption bar no longer moves a macOS window and
+  presses the button as well, on the Kotlin/Native and the GraalVM window (#432). Both windows now
+  move only by a press the scene gives them with `startMove()`. The window moves once the pointer
+  goes, with the pressed point under it, and the second press of a double click does what the user
+  chose for title bars in System Settings. The scene hears the press end when the system takes the
+  pointer. `dxc_native_window_begin_drag(0)` does the same on the GraalVM window, where it did
+  nothing.
+
 - **Fix.** `common` compiles as a module for the JVM alone (#441). `Win32Idc` is internal now, in
   place of the annotation that kept it out of an Objective-C header and that Kotlin accepts in
   common sources only; read a cursor's number from `CursorShape.win32Idc`.
+
+- **Feature.** `native/windows` (new module, `org.thisisthepy.compose.window:native-windows`,
+  `mingwX64`): the Compose scene on the Kotlin/Native Win32 window of `windows-shared`.
+  `windowsWindowSurface` draws with Skia over Direct3D 12 on the window's swapchain, and on the
+  CPU into the window's bitmap while an edge is dragged; `runWindowsWindow` opens and runs a
+  window as `runMacosWindow` does. `scene` gains `mingwX64`, and `Win32WindowPlatform.nativeWindow`
+  gives the opened `Win32NativeWindow`. The "Extended publish" workflow publishes `native-windows`
+  and `windows-shared` from a new `windows` job (windows-2022) and requires both in the bundle.
+  See `window/docs/native-windows.md`. (#343)
 
 - **Fix.** Every window module and design system klib has a short name (`window-common`,
   `window-apple-webview`, `designsystem-cupertino`). Without one, an iOS application or framework
@@ -43,6 +105,11 @@ adds: the window modules, the design systems, the skiko scripts and the packagin
 - **Fixed.** The GraalVM macOS window hides its empty toolbar in full screen, as the Kotlin/Native
   window does, so no opaque band covers the top of the content. It reports no title bar until full
   screen ends or AppKit cannot enter it (compose-rust#1170).
+- **Fix.** On the Windows window, a new size whose draw texture could not be made is asked for
+  again by the next frames (three in a row at most) instead of being dropped until the window is
+  given another size. The branch of `dxc_native_frame_begin` that handled a refused swapchain
+  refit, which the one DirectComposition route never takes, and its log are removed.
+
 - **Feature.** The macOS windows report the plain title bar's height with their caption:
   `WindowCaption.plainHeight` (common and Kotlin/Native) and `TitleBarMetrics.plainHeight`
   (GraalVM), the bar of a titled window with no toolbar as AppKit frames it on the running
@@ -153,6 +220,20 @@ adds: the window modules, the design systems, the skiko scripts and the packagin
 
 ### Building the fork
 
+- **Check.** The full public API check (`check-public-api.yml`, ci.yml's `check_public_api`)
+  checks every target's klib dump, Windows (`mingwX64`) included: it builds skiko's Kotlin half
+  for mingwX64 (`extended/skiko/build-skiko-mingw.sh --kotlin-only`) and then runs `jbApiCheck`
+  with no target turned off. The modules with a mingwX64 target are collection, runtime,
+  runtime-annotation, runtime-saveable, runtime-retain, runtime-test-utils, ui, ui-backhandler,
+  ui-geometry, ui-graphics, ui-skiko, ui-test, ui-text, ui-tooling-preview, ui-unit, ui-util,
+  animation, animation-core, foundation, foundation-layout, material, material-icons-core,
+  material-ripple, material3, material3-ripple, and the lifecycle, navigationevent and
+  navigation3 modules built here; each klib dump (`api/*.klib.api`) lists `mingwX64`. Material's
+  navigation, the adaptive family, the navigation suite, material3-window-size-class,
+  animation-graphics and navigation-compose have none, as they have no Linux target (f6cc96d):
+  they ask for artifacts with no Windows variant. `extended/compose/tests/public-api-mingw.test.sh`
+  keeps it so, and the check runs it first (#120).
+
 - **Fix.** The fork's scripts download from Maven Central through the mirror the build names,
   like its Gradle and Kotlin toolchain builds: `skiko/build-skiko-mingw.sh` takes skiko's root
   files from `COMPOSE_MAVEN_MIRROR`, and `window/kotlin` and `window/kotlin.bat` take the
@@ -169,14 +250,28 @@ adds: the window modules, the design systems, the skiko scripts and the packagin
   `editor.focusedStackFrameHighlightBackground` (`0x73CEE7CE` light, `0x4D7ABD7A` dark), as
   ARGB. Liquid Glass takes Cupertino's. (#415)
 
+- **New.** Every design system is published for `mingwX64`, the fork's Windows target, beside the
+  targets it had. Until now a Windows Kotlin/Native application could not resolve one, although the
+  window and Compose under it were there. The adaptive theme picks Fluent on Windows.
+
 ### Publishing
 
+- **Fixed.** Code shared by the desktop and a native target sees `org.jetbrains.skia` through
+  `ui-graphics`, with no skiko dependency of its own (#436). The desktop modules named the fork's
+  `skiko-awt` and the others JetBrains' `skiko`, and shared code sees only what every target takes
+  from one module. Every module now names `org.thisisthepy.compose.skiko:skiko`, a root that sends
+  the desktop to the fork's `skiko-awt`, `mingwX64` to its `skiko-mingwx64` and every other target
+  to JetBrains' klib. The POMs of the `mingwX64` modules also name that `skiko-mingwx64` instead of
+  one JetBrains does not publish.
 - **Fix.** Releases on Maven Central carry Kotlin/JS again (#325). 1.11.1-ext.6 left `js` out
   (`CENTRAL_SKIP_TARGETS`), so a Kotlin/JS consumer of the fork got "No matching variant", and
   the Gradle plugin's 12 JS integration tests failed. The fork is a drop-in for upstream Compose
   Multiplatform, so `extended/publish/check_skip_targets.py` now fails the publish workflow's
   plan when a release would leave out a target upstream publishes the UI stack for (desktop,
-  macosArm64, iosArm64, iosSimulatorArm64, js, wasmJs). tvOS and watchOS stay left out.
+  macosArm64, iosArm64, iosSimulatorArm64, js, wasmJs).
+- **Added.** Releases on Maven Central carry tvOS and watchOS (`tvosArm64`, `tvosSimulatorArm64`,
+  `watchosArm64`, `watchosArm32`, `watchosSimulatorArm64`) of `runtime`, `runtime-saveable`,
+  `navigation-common` and `navigation-runtime`, as upstream does (#434).
 
 ## 1.13.0-rc01-ext.2 (2026-12-05)
 

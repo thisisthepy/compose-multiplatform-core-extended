@@ -15,9 +15,12 @@
 # Why this fork's group. Everything this fork ships goes out under org.thisisthepy, the
 # namespace it can publish to, on one version line (gradle.properties), with the upstream
 # version in the POM's description. Compose's desktop modules ask for org.jetbrains.skiko:skiko, which brings JetBrains'
-# skiko-awt, so repoint-desktop-skiko.py points them at this one and a consumer gets one
+# skiko-awt, so repoint-skiko.py points them at this fork's root and a consumer gets one
 # skiko-awt. The metadata carries no capability of JetBrains' coordinate: Amper accepts a
 # variant only when its capabilities are exactly the module's own.
+#
+# It also writes the root, org.thisisthepy.compose.skiko:skiko, that every module of this fork
+# depends on (publish-skiko-root.py), and points the published modules at it.
 #
 # Usage: build-skiko-awt.sh <work-dir> [--clean]
 #
@@ -83,8 +86,20 @@ rm -rf "${base:?}/$PUBLISHED_AS"
 mkdir -p "$base/$PUBLISHED_AS"
 python3 "$HERE/republish-skiko-awt.py" "$from" "$base/$PUBLISHED_AS" \
     "$UPSTREAM_VERSION" "$PUBLISHED_GROUP" "$PUBLISHED_AS"
-# The desktop modules were published before this, in step 1 of publish-local-all.sh.
-python3 "$HERE/repoint-desktop-skiko.py" "$HOME/.m2/repository"
+# The root a consumer resolves skiko through: this jar on the desktop, JetBrains' klibs on the
+# other targets (publish-skiko-root.py). JetBrains' root files come from Maven Central, or the
+# mirror the build names.
+central="${COMPOSE_MAVEN_MIRROR:-https://repo1.maven.org/maven2}/org/jetbrains/skiko/skiko/$UPSTREAM_VERSION"
+root="$WORK/skiko-root"
+rm -rf "$root"
+mkdir -p "$root"
+for suffix in .module .pom .jar -sources.jar; do
+    file="skiko-$UPSTREAM_VERSION$suffix"
+    curl -fsSL --retry 3 -o "$root/$file" "$central/$file" || die "could not download $central/$file"
+done
+python3 "$HERE/publish-skiko-root.py" "$root" "$HOME/.m2/repository" "$UPSTREAM_VERSION" "$PUBLISHED_AS"
+# Compose's modules were published before this, in step 1 of publish-local-all.sh.
+python3 "$HERE/repoint-skiko.py" "$HOME/.m2/repository"
 rm -rf "$staging"
 
 jar="$base/$PUBLISHED_AS/skiko-awt-$PUBLISHED_AS.jar"

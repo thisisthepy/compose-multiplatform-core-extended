@@ -28,12 +28,11 @@
 # extended/COORDINATES.md, and fails the run when a coordinate, or a target not left out (below),
 # is missing.
 #
-# What a release carries is less than what is built (Sonatype counts every file and byte a
-# namespace uploads each month, and a version on Central is never replaced): the targets in
-# CENTRAL_SKIP_TARGETS below are built, because the libraries' shared metadata names them, and
-# left out of the bundle (central_bundle.py stage --skip-target), so the roots offer only the
-# targets someone consumes; and each file gets the .md5 and .sha1 Central requires, not .sha256
-# and .sha512. A dispatch with all_targets set publishes every target. Only a release tag or a
+# A release carries every target that is built. Targets named in CENTRAL_SKIP_TARGETS below would
+# be built and left out of the bundle (central_bundle.py stage --skip-target) unless a dispatch
+# sets all_targets; it names none since 1.13.0-ext.1 (#434). Each file gets the .md5 and .sha1
+# Central requires, not .sha256 and .sha512, since Sonatype counts every file and byte a namespace
+# uploads each month, and a version on Central is never replaced. Only a release tag or a
 # dispatch starts this workflow (extended/publish/check_publish_triggers.py, run by the plan
 # job, fails it otherwise), and a dispatch without a tag uploads nothing.
 #
@@ -108,12 +107,11 @@ env:
     -Dorg.gradle.internal.repository.initial.backoff=1000
     -Dorg.gradle.internal.http.connectionTimeout=120000
     -Dorg.gradle.internal.http.socketTimeout=120000
-  # Targets built and left out of the bundle (fork owner, 2026-11-21). With js they were 3,810
-  # of the 17,844 files 1.11.1-ext.5 uploaded. The fork is a drop-in for upstream Compose
-  # Multiplatform (#325), so no target upstream publishes the UI stack for is left out:
-  # extended/publish/check_skip_targets.py fails the plan job on one. all_targets publishes them.
-  CENTRAL_SKIP_TARGETS: >-
-    tvosArm64 tvosSimulatorArm64 watchosArm64 watchosArm32 watchosSimulatorArm64
+  # Targets built and left out of the bundle: none. The fork is a drop-in for upstream Compose
+  # Multiplatform (#325), and tvOS and watchOS, left out until 1.13.0-rc01-ext.2, go in since
+  # 1.13.0-ext.1 (fork owner, 2026-12-26, #434). extended/publish/check_skip_targets.py fails the
+  # plan job on a target upstream publishes.
+  CENTRAL_SKIP_TARGETS: ''
   # Every coordinate the bundle must carry. The check also follows every dependency and
   # variant the bundle names, so this list is the roots, not the closure.
   REQUIRED: >-
@@ -132,12 +130,17 @@ env:
     org.thisisthepy.compose.window:linux-webview
     org.thisisthepy.compose.window:android-webview
     org.thisisthepy.compose.window:native-linux
+    org.thisisthepy.compose.window:native-linux-scene
+    org.thisisthepy.compose.window:windows-shared
+    org.thisisthepy.compose.window:native-windows
     org.thisisthepy.compose.window:graalvm-macos
     org.thisisthepy.compose.window:graalvm-linux
     org.thisisthepy.compose.window:graalvm-windows
     org.thisisthepy.compose.window:graalvm-webview
+    org.thisisthepy.compose.skiko:skiko
     org.thisisthepy.compose.skiko:skiko-awt
     org.thisisthepy.compose.designsystem:designsystem
+    org.thisisthepy.compose.designsystem:designsystem-adaptive
     org.thisisthepy.compose.designsystem:designsystem-liquid-glass
     org.thisisthepy.compose.designsystem:designsystem-material3
     org.thisisthepy.compose.designsystem:designsystem-cupertino
@@ -163,7 +166,7 @@ jobs:
         with:
           fetch-depth: 0
           # check_targets_test.py reads the design systems' project.yaml and module.yaml files;
-          # central-bundle.test.sh runs extended/skiko/repoint-desktop-skiko.py.
+          # central-bundle.test.sh runs extended/skiko/repoint-skiko.py.
           sparse-checkout: |
             .github/workflows
             extended/publish
@@ -172,6 +175,14 @@ jobs:
             extended/design-systems
             buildSrc-fork/public/src/main/kotlin/org/jetbrains/androidx/build
             gradle.properties
+            extended/window/scene/module.yaml
+            extended/window/windows-shared/module.yaml
+            extended/window/windows-shared/src
+            extended/window/native/windows/module.yaml
+            extended/window/native/linux/module.yaml
+            extended/window/native/macos/module.yaml
+            extended/window/project.yaml
+            extended/window/scripts/windows_publish_project.py
           sparse-checkout-cone-mode: false
 
       - name: Test the trigger check
@@ -186,10 +197,13 @@ jobs:
       - name: Test the target check
         run: python3 -I extended/publish/tests/check_targets_test.py
 
+      - name: Test the native-windows publication (#343)
+        run: python3 -I extended/publish/tests/native_windows_publish_test.py
+
       - name: Test the skipped-targets check
         run: python3 -I extended/publish/tests/check_skip_targets_test.py
 
-      - name: A release leaves out no target of the Compose UI stack
+      - name: A release leaves out no target upstream publishes
         run: python3 -I extended/publish/check_skip_targets.py .github/workflows/extended-publish.yml
 
       - name: Work out the mode, the ref and the version
@@ -206,7 +220,7 @@ jobs:
             echo "every target is published"
             echo "skip=" >> "$GITHUB_OUTPUT"
           else
-            echo "left out: $CENTRAL_SKIP_TARGETS"
+            echo "left out: ${CENTRAL_SKIP_TARGETS:-nothing}"
             echo "skip=$CENTRAL_SKIP_TARGETS" >> "$GITHUB_OUTPUT"
           fi
           tag=""
@@ -327,13 +341,15 @@ jobs:
           all-roots: ${{ matrix.all-roots || false }}
           all-modules: true
 
-      - name: The scene for this runner's platforms (macOS)
+      # mingwX64 too: the windows job publishes native-windows against this scene's root, which
+      # must name the Windows variant (docs/native-windows.md). Kotlin/Native builds it from here.
+      - name: The scene for this runner's platforms (macOS, and mingwX64 for the windows job)
         if: runner.os == 'macOS'
         working-directory: extended/window
         shell: bash
         run: |
-          perl -0pi -e 's/^  platforms: \[.*\]$/  platforms: [ jvm, macosArm64 ]/m' scene/module.yaml
-          grep -q '^  platforms: \[ jvm, macosArm64 \]$' scene/module.yaml
+          perl -0pi -e 's/^  platforms: \[.*\]$/  platforms: [ jvm, macosArm64, mingwX64 ]/m' scene/module.yaml
+          grep -q '^  platforms: \[ jvm, macosArm64, mingwX64 \]$' scene/module.yaml
 
       - name: The scene as a JVM and Linux module on this runner
         if: ${{ matrix.linux }}
@@ -371,6 +387,84 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: repo-${{ matrix.name }}
+          path: ${{ runner.temp }}/repo
+          retention-days: 7
+
+  # native-windows and windows-shared, built, tested and published on Windows (#343). The fork's
+  # Compose for mingwX64, common and the scene (with its mingwX64 variant) come from the macOS
+  # cell's repository; scripts/windows_publish_project.py names common and the scene by those
+  # coordinates, so this job publishes windows-shared and native-windows only.
+  windows:
+    name: Build the publications (windows)
+    needs: [ plan, build ]
+    runs-on: windows-2022
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+        working-directory: extended/window
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.plan.outputs.ref }}
+          sparse-checkout: |
+            extended/window
+            extended/publish
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: repo-macos
+          path: ${{ runner.temp }}/repo-macos
+
+      - name: The macOS publications in the local repository
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.m2/repository
+          cp -R "$RUNNER_TEMP/repo-macos/org" ~/.m2/repository/
+          for c in common scene; do
+            ls ~/.m2/repository/org/thisisthepy/compose/window/$c-mingwx64 >/dev/null \
+              || { echo "::error::no $c-mingwx64 from the macOS cell" >&2; exit 1; }
+          done
+
+      - name: The project of windows-shared and native/windows
+        run: python -I scripts/windows_publish_project.py write
+
+      # From PowerShell: the toolchain's wrapper on Windows is kotlin.bat, and run from Git
+      # Bash it would unpack with Git's tar, which reads C:\ as a remote host.
+      - name: Build, test and publish
+        shell: pwsh
+        run: |
+          .\kotlin.bat test -m windows
+          $status = $LASTEXITCODE
+          if ($status -eq 0) {
+            .\kotlin.bat publish mavenLocal
+            $status = $LASTEXITCODE
+          }
+          python -I scripts/windows_publish_project.py restore
+          if ($status -ne 0) { exit $status }
+
+      - name: Check that every window klib has a globally unique name
+        run: ./scripts/check-klib-names.sh --built .
+
+      - name: Keep what this runner published
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/repo/org/thisisthepy/compose/window"
+          for a in windows-shared windows-shared-mingwx64 native-windows native-windows-mingwx64; do
+            src=~/.m2/repository/org/thisisthepy/compose/window/$a
+            [[ -d "$src" ]] || { echo "::error::the publish left no $a" >&2; exit 1; }
+            cp -R "$src" "$RUNNER_TEMP/repo/org/thisisthepy/compose/window/"
+          done
+          find "$RUNNER_TEMP/repo" -name '*.pom' | sed "s|$RUNNER_TEMP/repo/||" | sort
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: repo-windows
           path: ${{ runner.temp }}/repo
           retention-days: 7
 
@@ -479,7 +573,7 @@ jobs:
 
   bundle:
     name: Check the bundles
-    needs: [ plan, build, design-systems, skiko-awt ]
+    needs: [ plan, build, windows, design-systems, skiko-awt ]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
@@ -535,6 +629,7 @@ jobs:
           gradle --no-daemon --no-configuration-cache -p extended/publish/consumer checkResolution \
             "-Pbundle=$staging" "-Psuffix=$suffix" \
             "-Pjvm=$(coordinate scene)" "-PlinuxX64=$(coordinate native-linux)" \
+            "-PmingwX64=$(coordinate native-windows)" \
             "-PdesignSystem=org.thisisthepy.compose.designsystem:designsystem-material3:$(basename "$design")"
           SH
 
@@ -547,6 +642,7 @@ jobs:
           for target in $SKIP; do skip_args+=(--skip-target "$target"); done
           python3 -I extended/publish/central_bundle.py stage ${skip_args[@]+"${skip_args[@]}"} \
             --from "$RUNNER_TEMP/repos/repo-macos" \
+            --from "$RUNNER_TEMP/repos/repo-windows" \
             --from "$RUNNER_TEMP/repos/repo-linux" \
             --from "$RUNNER_TEMP/repos/repo-web" \
             --from "$RUNNER_TEMP/repos/repo-design-systems" \
@@ -554,9 +650,9 @@ jobs:
             --out "$RUNNER_TEMP/dev" \
             --project thisisthepy/compose-multiplatform-core-extended \
             --dev-suffix="$SUFFIX"
-          # Compose's desktop modules ask for JetBrains' skiko, which brings JetBrains' skiko-awt;
-          # point them at this fork's, so a consumer gets one.
-          python3 -I extended/skiko/repoint-desktop-skiko.py "$RUNNER_TEMP/dev" --require
+          # Compose's modules ask for JetBrains' skiko, whose desktop variant is JetBrains'
+          # skiko-awt; point them at this fork's root, so a consumer gets one skiko (#436).
+          python3 -I extended/skiko/repoint-skiko.py "$RUNNER_TEMP/dev" --require
           python3 -I extended/publish/central_bundle.py sign "$RUNNER_TEMP/dev" --checksums-only
 
       - name: Check the dev build
@@ -568,7 +664,7 @@ jobs:
           for coordinate in $REQUIRED; do
             # skiko-awt reaches org.thisisthepy with the one-version-line change; until then a
             # dev build goes out without it rather than not at all.
-            if [[ "$coordinate" == *:skiko-awt && ! -d "$RUNNER_TEMP/dev/org/thisisthepy/compose/skiko" ]]; then
+            if [[ "$coordinate" == *.compose.skiko:* && ! -d "$RUNNER_TEMP/dev/org/thisisthepy/compose/skiko" ]]; then
               echo "::warning::skiko-awt is not under org.thisisthepy yet; this dev build leaves it out"
               continue
             fi
@@ -610,13 +706,14 @@ jobs:
           for target in $SKIP; do skip_args+=(--skip-target "$target"); done
           python3 -I extended/publish/central_bundle.py stage ${skip_args[@]+"${skip_args[@]}"} \
             --from "$RUNNER_TEMP/repos/repo-macos" \
+            --from "$RUNNER_TEMP/repos/repo-windows" \
             --from "$RUNNER_TEMP/repos/repo-linux" \
             --from "$RUNNER_TEMP/repos/repo-web" \
             --from "$RUNNER_TEMP/repos/repo-design-systems" \
             --from "$RUNNER_TEMP/repos/repo-skiko-awt" \
             --out "$RUNNER_TEMP/staging" \
             --project thisisthepy/compose-multiplatform-core-extended
-          python3 -I extended/skiko/repoint-desktop-skiko.py "$RUNNER_TEMP/staging" --require
+          python3 -I extended/skiko/repoint-skiko.py "$RUNNER_TEMP/staging" --require
 
       - name: A signing key for this run only
         if: env.CENTRAL == 'true' && env.RELEASE != 'true'

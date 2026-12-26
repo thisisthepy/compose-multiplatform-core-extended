@@ -277,7 +277,8 @@ jobs:
         run: |
           set -euo pipefail
           version="$(sed -n 's/^jetbrains.publication.version.COMPOSE=//p' gradle.properties)$DEV_SUFFIX"
-          gradle -p extended/compose/consumer-check checkResolution --no-daemon "-PforkVersion=$version"
+          gradle -p extended/compose/consumer-check checkResolution compileCommonMainKotlinMetadata \
+            --no-daemon "-PforkVersion=$version"
 
       - name: The repository, as one artifact
         uses: actions/upload-artifact@v4

@@ -233,8 +233,11 @@ interface WindowPlatform {
     val accessibilityActive: Boolean get() = false
 
     /**
-     * Starts moving the window under the pointer, from a press in an empty part of a caption
-     * the scene draws. Returns false where the platform moves the window itself or cannot.
+     * Makes the press that is held now a press on a title bar, from a press in an empty part
+     * of a caption the scene draws. Called on the press itself. The platform moves the window
+     * once the pointer goes, keeps the point that was pressed under the pointer, and answers
+     * the second press of a double click as its own title bars do. Returns false where the
+     * platform moves the window itself or cannot.
      */
     fun startMove(): Boolean = false
 

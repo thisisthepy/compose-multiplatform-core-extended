@@ -18,13 +18,17 @@ def workflow(env):
 
 
 class SkipTargetsTest(unittest.TestCase):
-    def test_a_folded_block_without_ui_targets_passes(self):
-        text = workflow("  # left out\n  CENTRAL_SKIP_TARGETS: >-\n    tvosArm64 watchosArm64\n  OTHER: 1\n")
-        self.assertEqual(check_skip_targets.skip_targets(text), ["tvosArm64", "watchosArm64"])
+    def test_a_folded_block_without_upstream_targets_passes(self):
+        text = workflow("  # left out\n  CENTRAL_SKIP_TARGETS: >-\n    androidNativeArm64 linuxArm32Hfp\n  OTHER: 1\n")
+        self.assertEqual(check_skip_targets.skip_targets(text), ["androidNativeArm64", "linuxArm32Hfp"])
         self.assertEqual(check_skip_targets.check(text), [])
 
+    def test_tvos_and_watchos_left_out_fail(self):
+        text = workflow("  CENTRAL_SKIP_TARGETS: >-\n    tvosArm64 watchosArm32\n")
+        self.assertEqual(len(check_skip_targets.check(text)), 2)
+
     def test_js_left_out_fails(self):
-        text = workflow("  CENTRAL_SKIP_TARGETS: >-\n    tvosArm64 tvosSimulatorArm64 js\n")
+        text = workflow("  CENTRAL_SKIP_TARGETS: >-\n    androidNativeArm64 linuxArm32Hfp js\n")
         problems = check_skip_targets.check(text)
         self.assertEqual(len(problems), 1)
         self.assertIn("leaves out js", problems[0])
@@ -43,7 +47,7 @@ class SkipTargetsTest(unittest.TestCase):
         text = "env:\n  OTHER: 1\njobs:\n  a:\n    env:\n      CENTRAL_SKIP_TARGETS: js\n"
         self.assertIsNone(check_skip_targets.skip_targets(text))
 
-    def test_this_repository_releases_every_ui_target(self):
+    def test_this_repository_releases_every_upstream_target(self):
         with open(WORKFLOW, encoding="utf-8") as f:
             self.assertEqual(check_skip_targets.check(f.read()), [])
 

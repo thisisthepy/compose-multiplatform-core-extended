@@ -4,11 +4,11 @@
 # Compose's platform text input.
 #
 # Apart from common because it needs Compose UI, and common stays stdlib only. The pixels
-# a frame is drawn into (Metal on macOS, GL on Linux) belong to the platform layers, which
+# a frame is drawn into (Metal on macOS, GL on Linux, Direct3D 12 on Windows) belong to the platform layers, which
 # hand them over as a WindowSurface.
 product:
   type: lib
-  platforms: [ jvm, macosArm64, linuxX64, linuxArm64 ]
+  platforms: [ jvm, macosArm64, linuxX64, linuxArm64, mingwX64 ]
 
 # Compose's compiler plugin through the template rather than `compose: enabled`, which would add
 # JetBrains' runtime and components-resources and with them JetBrains' Compose next to the fork's.
