@@ -14,6 +14,11 @@
 
 ### 창 모듈 (`org.thisisthepy.compose.window`)
 
+- **기능.** Windows 11 에서 창 가장자리를 끌면 새 크기와 그 그림이 한 번에 화면에 나옵니다
+  (compose-rust#364). 전에는 크기가 먼저 바뀌고 그림이 2~4 ms 뒤에 와서, 새 크기에 이전 그림이 보이는
+  때가 가끔 있었습니다 (compose-rust#1175). 문서에 없는 Windows 기능을 실행할 때 찾아 씁니다. 그
+  기능이 없거나 Windows 10 이면 전과 같이 그리고, 이유를 로그에 남깁니다.
+
 - **수정.** `common` 을 JVM 전용 모듈로도 컴파일할 수 있습니다 (#441). `Win32Idc` 를 Objective-C 헤더에서
   빼던 주석은 Kotlin 이 공통 소스에서만 받으므로, 주석 대신 `internal` 로 바꿨습니다. 커서 번호는
   `CursorShape.win32Idc` 로 읽습니다.

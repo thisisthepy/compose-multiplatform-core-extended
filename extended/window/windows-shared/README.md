@@ -115,16 +115,15 @@ the child's old picture now and then (compose-rust#684, #926). Keeping GDI as a 
 fallback would also have hidden a broken machine. What that route had right is kept: the
 redirection surface during a size change, below.
 
-**A size change gets no resize token, so it is painted into the redirection surface (#319).**
+**Outside a drag a size change gets no resize token, so it is painted into the redirection surface (#319).**
 A commit and the window's rectangle are two changes to DWM. Windows can bind them (the private
 synchronized commit with the window's resize token, build 22000 and later), but it hands out a
 token only inside the size-move loop: every maximise, restore, first show and plain
 `SetWindowPos` logged `no resize token` (run 47338589144 and every later windows-2025 run), and
 turning the synchronized commit off changed nothing for them (run 47307919692, windows-2025:
 maximise 19 of 24 wrong frames either way). There is no supported way to put a maximise or a
-shell snap inside that loop, and nothing at all before build 22000. With every size change in
-the redirection surface nothing is committed during one, so the synchronized commit (and
-`DXC_DCOMP_SYNC`) is gone; the device is `DCompositionCreateDevice2`'s on every Windows. So a frame committed for a
+shell snap inside that loop, and nothing at all before build 22000. The steps of a drag do get
+one, and take it ("A drag step and its size as one change", below). A frame committed for a
 size change landed a composition apart from its rectangle, in whichever order the build gave
 (run 47352794065): on windows-2025 the commit first (the 1024x720 frame cut to the restored
 rectangle with its invisible borders, x 8-638 y 1-478; on restore the restored frame inside the
@@ -181,6 +180,30 @@ each step of an edge drag), in `win32_route.h`, tested on any OS by `win32_share
    comes back in `WM_SIZE` itself, with that frame written into the composition surface.
    Either way both sides show the same picture at the same size.
 
+**A drag step and its size as one change, from build 22000 (compose-rust #364).** Between a
+drag step's size (`WM_NCCALCSIZE` returning) and its copy (`WM_SIZE`) the window has its new
+rectangle and the old picture, 2 to 4 ms in most steps and 40 ms in one that stalled
+(compose-rust #1175). A composition that falls in between shows it: 4 of 384 gated drags. A
+wait before the size makes that rarer and cannot close it. So where Windows has the commit that
+carries a resize token, a drag's frames stay on the visual:
+
+- The device comes from an interop compositor, whose
+  `IDCompositionDesktopDevicePartner6::SynchronizedCommit` takes the token. user32's resize
+  synchronization (ordinals 2615, 2614 and 2538) is turned on for the window and for a hidden
+  zero-size child, without which no token comes.
+- Each step is drawn ahead in `WM_NCCALCSIZE`, takes its token in `WM_WINDOWPOSCHANGED`, is
+  written into the composition surface in `WM_SIZE`, and is committed with the token from a
+  message posted to itself. DWM holds the new rectangle until that commit. Nothing waits for a
+  composition.
+- All of this is private to Windows, so each piece is looked up at run time. Below build 22000,
+  or where a piece is missing or refused, a drag goes through the redirection surface as
+  described above, and the log says why (`compose-rust: dcomp: drag steps not bound because`).
+  A step that gets no token ends it for the rest of its drag.
+
+What decides is what the machine offers, never a variable. CI compares the two ways on
+windows-2025, with the window held for 30, 60 and 120 ms between a step's size and its frame
+(`c/test/bound-drag-gate.sh`).
+
 The visual sits above the window's own redirection surface (`CreateTargetForHwnd` with
 `topmost` FALSE puts it above the GDI content and below child windows), so at rest the
 redirection surface is covered and never seen. The probe gates the switches themselves: the
@@ -231,8 +254,8 @@ present reaches DWM on its own, a composition before or after the commit that si
 
 The window has one drawing path; no environment variable chooses how it draws, commits or
 waits (fix/dcomp-one-path). Each switch that once did is deleted and its default is the path:
-every size change, drag steps included, painted into the window's redirection surface in
-`WM_SIZE`, and frames at rest on the DirectComposition visual, with the handoffs above (#319);
+every size change painted into the window's redirection surface in `WM_SIZE`, except a drag step
+that Windows lets the window commit with its size, and frames at rest on the DirectComposition visual, with the handoffs above (#319);
 two surfaces taking turns; the surfaces written with a native Direct3D 11 device (D3D11On12
 only where the native one cannot be made); nothing in the composition past the frame; frames
 drawn ahead in `WM_NCCALCSIZE` inside and outside a drag; the UI thread above normal during a
@@ -440,6 +463,12 @@ artifact `lag-probe-windows-x64`, with `win32_resize_probe.exe` (static CRT, so 
 the DLLs Windows ships), the script and `run-lag-probe.cmd`. Unzip it, double-click
 `run-lag-probe.cmd`, leave the mouse and keyboard alone for about six minutes, and send back
 the `lag-probe-summary.txt` it writes in the same folder.
+
+To compare the two ways of a drag step on Windows 11 (compose-rust#364), use the windows-2025
+job's artifact `drag-compare-windows-x64` in the same way: unzip it and double-click
+`run-drag-compare.cmd`. It drags the same moves with the picture committed together with its size
+and with the picture after it, turn about, for about ten minutes, and writes
+`drag-compare-summary.txt`. `drag-compare-ko.txt` beside it has the steps in Korean.
 
 To build it yourself:
 

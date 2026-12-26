@@ -227,7 +227,68 @@ static void route_step_wait(void) {
     CHECK(dxc_route_step_wait_ms(104.0, 100.0, 6.0, 5.0) == 2.0);
 }
 
+// A drag on a window whose commits can carry a resize token: every step stays on the visual.
+static void route_bound_drag(void) {
+    struct dxc_route route = {0};
+    dxc_route_drag(&route, 1);
+    dxc_route_bind(&route, 1);
+    CHECK(dxc_route_is_bound(&route));
+    CHECK(dxc_route_size_change(&route, 624, 472, 640, 472) == DXC_ROUTE_NOTHING);
+    CHECK(dxc_route_step_token(&route, 1));
+    CHECK(dxc_route_sink_now(&route) == DXC_ROUTE_COMPOSITION);
+    CHECK(dxc_route_size_change(&route, 640, 472, 600, 472) == DXC_ROUTE_NOTHING);
+    CHECK(dxc_route_step_token(&route, 1));
+    // The end of the drag has nothing to settle, and a maximise after it goes the usual way.
+    dxc_route_drag(&route, 0);
+    CHECK(!dxc_route_is_bound(&route));
+    CHECK(dxc_route_settled(&route, 600, 472) == DXC_ROUTE_NOTHING);
+    CHECK(dxc_route_size_change(&route, 600, 472, 1024, 720) == DXC_ROUTE_TO_REDIRECTION);
+}
+
+// A step without a token: the rest of that drag goes through the redirection surface, and the
+// next drag is bound again.
+static void route_drag_loses_its_token(void) {
+    struct dxc_route route = {0};
+    dxc_route_drag(&route, 1);
+    dxc_route_bind(&route, 1);
+    CHECK(!dxc_route_step_token(&route, 0));
+    CHECK(!dxc_route_is_bound(&route));
+    CHECK(dxc_route_size_change(&route, 640, 472, 660, 472) == DXC_ROUTE_TO_REDIRECTION);
+    dxc_route_on_redirection(&route, 640, 472);
+    // A token that comes later in the same drag changes nothing.
+    CHECK(!dxc_route_step_token(&route, 1));
+    dxc_route_painted(&route, 660, 472);
+    dxc_route_drag(&route, 0);
+    CHECK(dxc_route_settled(&route, 660, 472) == DXC_ROUTE_TO_COMPOSITION);
+    dxc_route_on_composition(&route);
+    dxc_route_drag(&route, 1);
+    dxc_route_bind(&route, 1);
+    CHECK(dxc_route_is_bound(&route));
+}
+
+// Not bound: a window without such a commit, outside a drag, and a drag that begins while
+// frames are still in the redirection surface.
+static void route_binds_only_a_drag_on_the_visual(void) {
+    struct dxc_route older = {0};
+    dxc_route_drag(&older, 1);
+    dxc_route_bind(&older, 0);
+    CHECK(!dxc_route_is_bound(&older));
+    CHECK(dxc_route_size_change(&older, 624, 472, 640, 472) == DXC_ROUTE_TO_REDIRECTION);
+    struct dxc_route rest = {0};
+    dxc_route_bind(&rest, 1);
+    CHECK(!dxc_route_is_bound(&rest));
+    CHECK(!dxc_route_step_token(&rest, 1));
+    struct dxc_route unsettled = {0};
+    dxc_route_on_redirection(&unsettled, 624, 472);
+    dxc_route_drag(&unsettled, 1);
+    dxc_route_bind(&unsettled, 1);
+    CHECK(!dxc_route_is_bound(&unsettled));
+}
+
 static void route_tests(void) {
+    route_bound_drag();
+    route_drag_loses_its_token();
+    route_binds_only_a_drag_on_the_visual();
     route_commit_lead_by_build();
     route_commit_wait();
     route_step_wait();

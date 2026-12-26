@@ -74,6 +74,11 @@ jobs:
         shell: bash
         run: bash c/test/split-gate-test.sh
 
+      # The arithmetic of the gate on drag steps committed with their size, checked first too.
+      - name: The bound drag gate's arithmetic
+        shell: bash
+        run: bash c/test/bound-drag-gate-test.sh
+
       # The handoff gate's limits by Windows build (c/test/handoff-gate.sh), checked before the
       # handoff step uses them.
       - name: The handoff gate's limits
@@ -681,6 +686,69 @@ jobs:
           grep -h 'probe: anchor .* judged' out/split-plain-*.log | sed 's/^/  /' || true
           exit $status
 
+      # Drag steps committed with their size (compose-rust #364) beside the redirection surface,
+      # on one machine. The fault they are for is rare (4 of 384 gated drags, compose-rust
+      # #1175): a composition that falls between a step's size and its frame, 2 to 4 ms apart in
+      # most steps and 40 ms in one that stalled. So the window is held there at every step
+      # (PROBE_STALL_MS), where each way shows what it does in that gap, and the redirection
+      # surface has to show the fault or the comparison tested nothing. It is held for 30, 60 and
+      # 120 ms, as 30 alone showed nothing on this runner (run 51837782555: 1 of 222 frames, and
+      # that one unreadable), and one of them has to show it. The same drags without
+      # the stall are printed for both ways, and PROBE_UNBOUND=1 also keeps the way Windows 10
+      # takes tested here. On windows-2022 the window has to say why its drags are not bound.
+      - name: Resize probe, drag steps committed with their size, against the redirection surface
+        if: always() && steps.build_probe.outcome == 'success'
+        shell: bash
+        run: |
+          set -uo pipefail
+          . c/test/bound-drag-gate.sh
+          if [ "${{ matrix.os }}" = windows-2022 ]; then
+            ./out/win32_resize_probe.exe drag-left > out/bound-older.log 2>&1 || true
+            grep -h 'dcomp: drag steps not bound because this Windows is older than Windows 11' out/bound-older.log ||
+              { echo "the window does not say that its drags are not bound on this Windows" >&2; exit 1; }
+            test "$(bound_steps out/bound-older.log)" = 0
+            exit
+          fi
+          for run in 1 2; do
+            for mode in drag-left drag-topleft drag-bottomright drag-mixed; do
+              for stall in 0 30 60 120; do
+                for unbound in 0 1; do
+                  PROBE_UNBOUND=$unbound PROBE_STALL_MS=$stall PROBE_SAVE="out\\frames-bound-$unbound-$stall-$mode-$run" ./out/win32_resize_probe.exe $mode > out/bound-$unbound-$stall-$mode-$run.log 2>&1 || true
+                done
+              done
+            done
+          done
+          status=0
+          for log in out/bound-[01]-*.log; do
+            grep -q 'probe: verdict' "$log" || { echo "$log has no verdict: the probe did not finish" >&2; status=1; }
+          done
+          for stall in 0 30 60 120; do
+            for unbound in 0 1; do
+              way=$([ $unbound = 0 ] && echo "bound to their size" || echo "redirection surface")
+              read -r judged faulty <<<"$(judged_faults out/bound-$unbound-$stall-*.log)"
+              echo "stall $stall ms, $way: $faulty faulty of $judged judged frames"
+              grep -h 'compose-rust: drag pace' out/bound-$unbound-$stall-*.log |
+                sed -nE 's/.*= ([0-9.]+) steps\/s.*/\1/p' |
+                awk '{s += $1; n++} END {if (n) printf "  pace %.1f steps/s mean over %d drags\n", s / n, n}' || true
+              grep -h 'probe: follow' out/bound-$unbound-$stall-*-1.log | sed 's/^/  /' || true
+            done
+          done
+          grep -h 'dcomp: drag steps bound:\|dcomp: drag steps not bound\|dcomp: no resize token' out/bound-0-*.log | sort | uniq -c || true
+          steps=$(bound_steps out/bound-0-*.log)
+          echo "drag steps bound to their size: $steps"
+          test "$steps" -gt 0 || { echo "no drag step was committed with its size" >&2; status=1; }
+          test "$(bound_steps out/bound-1-*.log)" = 0 || { echo "PROBE_UNBOUND=1 left drag steps bound" >&2; status=1; }
+          ladder=()
+          for stall in 30 60 120; do
+            read -r judged faulty <<<"$(judged_faults out/bound-0-$stall-*.log)"
+            read -r control control_faulty <<<"$(judged_faults out/bound-1-$stall-*.log)"
+            ladder+=("$stall" "$judged" "$faulty" "$control" "$control_faulty")
+          done
+          bound_drag_ladder "${ladder[@]}" || status=1
+          read -r judged faulty <<<"$(judged_faults out/bound-1-0-*.log)"
+          test $((faulty * 50)) -le "$judged" || { echo "the redirection surface: $faulty faulty of $judged judged frames, above 2 %" >&2; status=1; }
+          exit $status
+
       # Idle memory of the window, from the probe's rest point before any resize,
       # over every probe log of this job.
       - name: Window memory at rest
@@ -722,6 +790,29 @@ jobs:
           name: lag-probe-windows-x64
           if-no-files-found: error
           path: extended/window/windows-shared/out/lag-probe-windows-x64/
+
+      # The two ways of a drag step, compared by a person on a real Windows 11 machine
+      # (compose-rust#364): the prebuilt probe, the script and its Korean steps. The script runs
+      # here once in its short form, from the packaged folder, so what people get has run.
+      - name: Package the drag comparison and run it once
+        if: always() && matrix.os == 'windows-2025' && steps.build_probe.outcome == 'success'
+        shell: pwsh
+        run: |
+          $kit = 'out\drag-compare-windows-x64'
+          New-Item -ItemType Directory -Force $kit | Out-Null
+          Copy-Item out\win32_resize_probe.exe, c\test\run-drag-compare.ps1, c\test\run-drag-compare.cmd, c\test\drag-compare-ko.txt $kit
+          # Windows PowerShell, which is what the .cmd starts on a person's machine.
+          powershell -NoProfile -ExecutionPolicy Bypass -File "$kit\run-drag-compare.ps1" -Fast
+          $result = $LASTEXITCODE
+          Remove-Item "$kit\compare-*.log", "$kit\drag-compare-summary.txt" -ErrorAction SilentlyContinue
+          exit $result
+
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.os == 'windows-2025' && steps.build_probe.outcome == 'success'
+        with:
+          name: drag-compare-windows-x64
+          if-no-files-found: error
+          path: extended/window/windows-shared/out/drag-compare-windows-x64/
 
       # The judged drags again at 200 %, on windows-2025 only (the border judges need build
       # 22000), one run a mode, printed, not gated: the first numbers at 2x on
@@ -781,6 +872,7 @@ jobs:
             extended/window/windows-shared/out/probe-*.log
             extended/window/windows-shared/out/judge-*.log
             extended/window/windows-shared/out/judge2x-*.log
+            extended/window/windows-shared/out/bound-*.log
             extended/window/windows-shared/out/set-display-scale.log
             extended/window/windows-shared/out/frames-*/
             extended/window/windows-shared/out/lag-probe/
