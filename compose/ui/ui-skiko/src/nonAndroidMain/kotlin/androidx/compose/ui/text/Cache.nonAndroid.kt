@@ -16,44 +16,9 @@
 
 package androidx.compose.ui.text
 
-import org.jetbrains.skiko.currentNanoTime
-
 /**
  * Cache with weak keys.
  */
 internal expect class WeakKeysCache<K : Any, V: Any>()  {
     inline fun getOrPut(key: K, loader: (K) -> V): V
-}
-
-/**
- * Cache with expiring entries after `expireAfter` after last access.
- */
-internal class ExpireAfterAccessCache<K, V>(
-    val expireAfterNanos: Long,
-    val currentNanos: () -> Long = ::currentNanoTime
-) {
-    internal val map = HashMap<K, V>()
-    internal val accessTime = LinkedHashMap<K, Long>()
-
-    inline fun getOrPut(key: K, loader: (K) -> V): V {
-        accessTime.remove(key)
-        return map.getOrPut(key) {
-            loader(key)
-        }.also {
-            val now = currentNanos()
-            accessTime[key] = now
-            checkEvicted(now)
-        }
-    }
-
-    private fun checkEvicted(now: Long) {
-        val expireTime = now - expireAfterNanos
-        val iterator = accessTime.entries.iterator()
-        for (entry in iterator) {
-            if (entry.value < expireTime) {
-                map.remove(entry.key)
-                iterator.remove()
-            } else break
-        }
-    }
 }

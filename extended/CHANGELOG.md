@@ -13,6 +13,10 @@ adds: the window modules, the design systems, the skiko scripts and the packagin
   Compose's caches still hold the font, and it takes the settings of a variable font
   (compose-rust#1042).
 
+- **Fix.** A font that was not used for a minute is no longer read from its file again (#497). Each
+  such read left another copy of the file in memory until a garbage collection, and one copy more
+  than needed after it. The cache now returns the typeface it already holds.
+
 ### Window modules (`org.thisisthepy.compose.window`)
 
 - **Fix.** On macOS a drag read after its button came up still says the button was held, and a move
