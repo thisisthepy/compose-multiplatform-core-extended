@@ -21,7 +21,6 @@ package androidx.compose.ui.text.platform
 
 import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.text.ExperimentalTextApi
-import androidx.compose.ui.text.ExpireAfterAccessCache
 import androidx.compose.ui.text.InternalTextApi
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -44,7 +43,6 @@ import org.jetbrains.skia.FontVariation as SkFontVariation
 import org.jetbrains.skia.Typeface as SkTypeface
 import org.jetbrains.skia.paragraph.FontCollection
 import org.jetbrains.skia.paragraph.TypefaceFontProviderWithFallback
-import org.jetbrains.skiko.currentNanoTime
 
 /**
  * Creates a Font using byte array with loaded font data.
@@ -261,11 +259,13 @@ class FontLoadResult(val typeface: SkTypeface?, val aliases: List<String>)
 internal class FontCache {
     internal val fonts = FontCollection()
     private val fontProvider = TypefaceFontProviderWithFallback()
-    private val registered: MutableSet<String> = HashSet()
-    private val typefacesCache = ExpireAfterAccessCache<String, SkTypeface>(
-        60_000_000_000, // 1 minute
-        ::currentNanoTime,
-    )
+
+    /**
+     * The typefaces [fontProvider] holds, by the name each is registered under. The provider
+     * never lets one go, so loading a font again returns the typeface it already has: reading
+     * the file a second time would only put another copy of it in memory.
+     */
+    private val registered = HashMap<String, SkTypeface>()
 
     init {
         fonts.setDefaultFontManager(FontMgrWithFallback(fontProvider))
@@ -273,10 +273,8 @@ internal class FontCache {
     }
 
     internal fun load(font: PlatformFont): FontLoadResult {
-        val typeface = typefacesCache.getOrPut(font.cacheKey) {
-            loadTypeface(font)
-        }
-        ensureRegistered(typeface, font.cacheKey)
+        val typeface = registered[font.cacheKey]
+            ?: loadTypeface(font).also { ensureRegistered(it, font.cacheKey) }
         return FontLoadResult(typeface, listOf(font.cacheKey))
     }
 
@@ -291,9 +289,9 @@ internal class FontCache {
     }
 
     private fun ensureRegistered(typeface: SkTypeface, key: String) {
-        if (!registered.contains(key)) {
+        if (!registered.containsKey(key)) {
             fontProvider.registerTypeface(typeface, key)
-            registered.add(key)
+            registered[key] = typeface
             fonts.paragraphCache.reset()
         }
     }

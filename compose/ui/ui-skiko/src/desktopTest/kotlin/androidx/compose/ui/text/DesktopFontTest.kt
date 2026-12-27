@@ -16,8 +16,11 @@
 
 package androidx.compose.ui.text
 
+import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.platform.Font
 import androidx.compose.ui.text.platform.FontCache
+import androidx.compose.ui.text.platform.PlatformFont
 import androidx.compose.ui.text.platform.Typeface
 import androidx.compose.ui.text.platform.aliases
 import com.google.common.truth.Truth
@@ -56,5 +59,20 @@ class DesktopFontTest {
 
         Truth.assertThat(fontCache.loadPlatformTypes(loadedFontFamily).aliases)
             .isEqualTo(listOf("Sample Font"))
+    }
+
+    /**
+     * Text is drawn with the typeface registered under the font's name. A load that answers with
+     * another one has read the file again, and that copy stays in memory for nothing.
+     */
+    @OptIn(InternalComposeUiApi::class)
+    @Test
+    fun aFontThatIsRegisteredIsNotReadAgain() {
+        var reads = 0
+        val font = Font("registered", getData = { reads++; ByteArray(0) }) as PlatformFont
+        fontCache.loadPlatformTypes(FontFamily(Typeface(loadedTypeface, alias = font.cacheKey)))
+
+        Truth.assertThat(fontCache.load(font).typeface).isSameInstanceAs(loadedTypeface)
+        Truth.assertThat(reads).isEqualTo(0)
     }
 }
