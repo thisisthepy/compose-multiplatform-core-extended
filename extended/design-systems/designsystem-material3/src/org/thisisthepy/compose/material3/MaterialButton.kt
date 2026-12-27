@@ -13,12 +13,12 @@ import org.thisisthepy.compose.designsystem.ButtonVariant
  * A button of [variant], drawn by androidx.compose.material3 itself.
  *
  * The point of routing to the four real composables rather than painting a surface with
- * the colours from [Material3DesignSystem.button] is everything those composables carry
+ * the colours from [Material3Rules.button] is everything those composables carry
  * that a colour triple cannot describe: the ripple and its bounds, the hover and focus
  * state layers, the disabled colours, the minimum touch target, and the role and
  * enabled state reported to a screen reader.
  *
- * [Material3DesignSystem.button] still exists for callers that draw their own control,
+ * [Material3Rules.button] is there for callers that draw their own control,
  * such as a renderer composing a button out of primitives. It describes what this draws.
  */
 @Composable
