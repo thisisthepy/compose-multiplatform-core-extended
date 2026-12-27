@@ -48,6 +48,8 @@ import platform.Foundation.NSMakePoint
 import platform.Foundation.NSNotificationCenter
 import platform.Foundation.NSProcessInfo
 import platform.Foundation.NSRunLoop
+import platform.Foundation.NSRunLoopCommonModes
+import platform.Foundation.NSTimer
 import platform.Foundation.dateWithTimeIntervalSinceNow
 import platform.Foundation.runMode
 import platform.darwin.DISPATCH_TIME_NOW
@@ -79,6 +81,9 @@ class TextMenuOnRightClickTest {
     private var phase = "init"
     private val menuDescriptions = mutableListOf<String>()
     private var observer: Any? = null
+
+    /** What to do with the first menu instead of closing it at once. It has to close it. */
+    private var whileFirstMenuIsUp: ((NSMenu) -> Unit)? = null
 
     private val listener = object : WindowListener {
         override fun onEvent(event: WindowEvent) {}
@@ -126,7 +131,10 @@ class TextMenuOnRightClickTest {
             menus++
             val items = menu?.itemArray?.mapNotNull { (it as? NSMenuItem)?.title } ?: emptyList()
             menuDescriptions += "phase=$phase title='${menu?.title}' items=$items"
-            if (capture != null && menus == 1) {
+            val hold = whileFirstMenuIsUp
+            if (hold != null && menu != null && menus == 1) {
+                hold(menu)
+            } else if (capture != null && menus == 1) {
                 dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 700_000_000L), dispatch_get_main_queue()) {
                     captureWindow(window, capture)
                     menu?.cancelTrackingWithoutAnimation()
@@ -200,6 +208,49 @@ class TextMenuOnRightClickTest {
         assertEquals(1, menus, "one NSMenu, Compose's, and not the window's beside it ($menuDescriptions)")
         assertEquals(TextRange(0, 5), value.selection, "a press inside the selection keeps it")
         // And again: the menu that closed left nothing behind that would add another.
+        rightClick(window)
+        assertEquals(2, menus)
+    }
+
+    /**
+     * The menu's loop runs inside the coroutine that asked for the menu, and the window goes on
+     * drawing under it. Each frame runs the scene's waiting work, which must not find the
+     * coroutine that is still showing the menu: it ran a second time, and the application ended
+     * when the menu closed.
+     */
+    @Test
+    fun frames_drawn_under_the_menu_do_not_ask_for_it_again() {
+        var composed = ""
+        var composedUnderMenu = ""
+        val window = open { content ->
+            composed = value.text
+            content()
+        }
+        val host = windowPlatform!!.window!!.host!!
+        var frames = 0
+        whileFirstMenuIsUp = { menu ->
+            val timer = NSTimer.timerWithTimeInterval(interval = 0.03, repeats = true) { timer ->
+                if (frames == 5) {
+                    timer?.invalidate()
+                    composedUnderMenu = composed
+                    menu.cancelTrackingWithoutAnimation()
+                } else {
+                    // New work for the scene, then the frame that runs it.
+                    frames++
+                    value = value.copy(text = "hello world $frames")
+                    host.drawFrame()
+                }
+            }
+            NSRunLoop.mainRunLoop.addTimer(timer, forMode = NSRunLoopCommonModes)
+        }
+
+        rightClick(window)
+
+        assertEquals(5, frames, "the timer ran under the menu")
+        assertTrue(composedUnderMenu.startsWith("hello world "), "the window composed nothing new under the menu")
+        assertEquals(1, menus, "one press, one menu ($menuDescriptions)")
+        assertEquals("hello world 5", value.text)
+        // The menu that closed left the scene able to put up the next one.
         rightClick(window)
         assertEquals(2, menus)
     }

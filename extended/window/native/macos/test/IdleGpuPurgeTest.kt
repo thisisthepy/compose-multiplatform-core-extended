@@ -1,10 +1,23 @@
+@file:OptIn(androidx.compose.ui.InternalComposeUiApi::class)
+
 package org.thisisthepy.compose.window.macos
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.CaretBlink
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.WindowInfo
+import androidx.compose.ui.unit.dp
 import platform.Foundation.NSDate
 import platform.Foundation.NSDefaultRunLoopMode
 import platform.Foundation.NSRunLoop
@@ -142,5 +155,61 @@ class IdleGpuPurgeTest {
             // Taken off the screen rather than closed, as the other window tests do.
             window.window.orderOut(null)
         }
+    }
+
+    /**
+     * A field with the focus blinks its caret for as long as nobody types. The window is still
+     * all the same: its cache is emptied once, not again at each blink, and every blink is
+     * drawn, the ones around the purge included.
+     */
+    @Test
+    fun a_blinking_caret_neither_holds_the_purge_back_nor_misses_a_blink() {
+        val window = MacosWindow(name = "idle purge caret", width = 320, height = 240)
+        window.idlePurge = IdleGpuPurge(idleNanos = 1_200_000_000L)
+        val drawnAt = mutableListOf<Long>()
+        var blinkFrames = 0
+        val timer = NSTimer.timerWithTimeInterval(1.0 / 60.0, repeats = true) { _: NSTimer? -> window.pumpHost(0L) }
+        window.onFrameDrawn = { _, _ ->
+            drawnAt += CaretBlink.count
+            if (window.frameWasCaretBlink) blinkFrames++
+        }
+        try {
+            window.setContent {
+                val focus = remember { FocusRequester() }
+                // The caret shows only in a window that has the focus, which a test's need not have.
+                CompositionLocalProvider(LocalWindowInfo provides FocusedWindow) {
+                    BasicTextField(
+                        value = "still",
+                        onValueChange = {},
+                        modifier = Modifier.size(300.dp, 160.dp).focusRequester(focus),
+                    )
+                }
+                LaunchedEffect(Unit) { focus.requestFocus() }
+            }
+            NSRunLoop.mainRunLoop.addTimer(timer, forMode = NSRunLoopCommonModes)
+            val first = CaretBlink.count
+            assertTrue(turnUntil(5.0) { CaretBlink.count >= first + 2 }, "the caret does not blink")
+            val metal = window.metalSurface
+            assertTrue(
+                turnUntil(5.0) { metal.gpuPurges >= 1 },
+                "the caret's blinks kept the window from emptying its cache (${drawnAt.size} frames, " +
+                    "$blinkFrames of them blinks)",
+            )
+            val purges = metal.gpuPurges
+            val purgedAt = CaretBlink.count
+            assertTrue(turnUntil(5.0) { CaretBlink.count >= purgedAt + 5 }, "the caret stopped blinking")
+            assertEquals(purges, metal.gpuPurges, "a blink made the window empty its cache again")
+            // The last blink may still be waiting for its frame.
+            val missed = (first + 1 until CaretBlink.count).filter { it !in drawnAt }
+            assertTrue(missed.isEmpty(), "blinks $missed were never drawn (purge at $purgedAt)")
+        } finally {
+            timer.invalidate()
+            window.host?.close()
+            window.window.orderOut(null)
+        }
+    }
+
+    private object FocusedWindow : WindowInfo {
+        override val isWindowFocused: Boolean get() = true
     }
 }

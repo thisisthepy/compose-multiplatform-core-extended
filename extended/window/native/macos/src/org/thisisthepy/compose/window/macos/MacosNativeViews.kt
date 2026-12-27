@@ -37,6 +37,7 @@ import platform.CoreGraphics.CGPathCreateMutable
 import platform.CoreGraphics.CGPathRelease
 import platform.CoreGraphics.CGPoint
 import platform.CoreGraphics.CGPointMake
+import platform.CoreGraphics.CGSize
 import platform.CoreGraphics.CGSizeMake
 import platform.CoreGraphics.CGRectMake
 import platform.Foundation.NSMakeRect
@@ -51,10 +52,18 @@ import platform.QuartzCore.kCAFillRuleEvenOdd
  * Its frame is the part of the slot inside the clip and its layer clips to it; the caller's view
  * inside keeps the slot's whole frame. Holes are cut by the layer's mask, and [shows] answers
  * for the pointer the same way, so a click in a hole falls through to the scene below.
+ *
+ * When the content view changes size, [followContent] places the container from the slot's
+ * region. AppKit's own autoresizing moves it by the difference from wherever it is, and the
+ * scene, resized first, may have drawn and placed the slot at the new height already: moved
+ * again, the slot was off by the whole change in height and stayed there.
  */
 internal class NativeViewContainer(
     private val shows: (pointInSuperview: CValue<CGPoint>) -> Boolean,
+    private val followContent: () -> Unit,
 ) : NSView(NSMakeRect(0.0, 0.0, 0.0, 0.0)) {
+    override fun resizeWithOldSuperviewSize(oldSize: CValue<CGSize>) = followContent()
+
     override fun hitTest(aPoint: CValue<CGPoint>): NSView? {
         if (hidden || !shows(aPoint)) return null
         // A view of the caller's that answers nothing (a plain one with no subviews does) still
@@ -162,13 +171,17 @@ class MacosNativeViews internal constructor(
             ?: return false
         if (view === backdrop || view === scene || slots.values.any { it.view === view }) return false
         lateinit var slot: NativeViewSlot
-        val container = NativeViewContainer { point -> shows(slot, point) }
+        val container = NativeViewContainer(
+            shows = { point -> shows(slot, point) },
+            followContent = { place(slot) },
+        )
         slot = NativeViewSlot(id, view, container)
         container.wantsLayer = true
         container.layer?.masksToBounds = true
         container.hidden = true
         // The backdrop is not flipped: a slot keeps its distance from the top when the window
-        // changes height, as the content laid out from the top left does.
+        // changes height, as the content laid out from the top left does. AppKit tells only a
+        // view with a mask that the content view changed size; the container places itself then.
         container.autoresizingMask = NSViewMinYMargin
         view.autoresizingMask = 0u
         // Moves the view out of the content view, where a caller making it against

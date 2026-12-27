@@ -28,6 +28,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.semantics.popup
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -222,6 +223,45 @@ class SceneAccessibilityTest {
         val opened = platform.last().single { it.label == "Details" }
         assertTrue(opened.states and AccessibleState.EXPANDED != 0)
         assertEquals(AccessibleAction.COLLAPSE, opened.actions and (AccessibleAction.EXPAND or AccessibleAction.COLLAPSE))
+        host.close()
+    }
+
+    /** compose-rust#942: what is typed names no option, so the window is given the option's id. */
+    @Test
+    fun an_editable_combobox_gives_the_id_of_the_option_it_names() {
+        val platform = FakePlatform().apply { listening = true }
+        var active by mutableStateOf<String?>("Banana")
+        val host = opened(platform) {
+            Column {
+                BasicTextField(
+                    "an", {},
+                    Modifier.size(120.dp, 30.dp).semantics {
+                        stateDescription = listOfNotNull("combobox", "expanded", active).joinToString(", ")
+                    },
+                )
+                for (name in listOf("Apple", "Banana", "Cherry")) {
+                    Box(
+                        Modifier.size(120.dp, 30.dp).semantics {
+                            contentDescription = name
+                            stateDescription = "option"
+                        },
+                    )
+                }
+            }
+        }
+        fun check(option: String?) {
+            repeat(3) { host.turn(0) }
+            val elements = platform.last()
+            val box = elements.single { it.role == ElementRole.COMBO_BOX }
+            assertEquals("an", box.value, "its value stays what is typed")
+            assertEquals(elements.singleOrNull { it.label == option }?.id ?: -1, box.activeOptionId, "$option")
+        }
+        check("Banana")
+        // Nothing else a reader is told about the combobox changes, so the id alone has to do.
+        active = "Cherry"
+        check("Cherry")
+        active = null
+        check(null)
         host.close()
     }
 

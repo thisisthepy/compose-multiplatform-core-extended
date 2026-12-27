@@ -41,11 +41,10 @@ internal class FlushCoroutineDispatcher(
     // use this dispatcher won't be properly cancelled.
     // TODO replace it by scope.coroutineContext[CoroutineDispatcher] when it will be no longer experimental
     private val scope = CoroutineScope(scope.coroutineContext.minusKey(Job))
-    private var immediateTasks = ArrayDeque<Runnable>()
+    private val immediateTasks = ArrayDeque<Runnable>()
     private val delayedTasks = ArrayDeque<Runnable>()
     private val immediateTasksLock = makeSynchronizedObject()
     private val delayedTasksLock = makeSynchronizedObject()
-    private var immediateTasksSwap = ArrayDeque<Runnable>()
     @Volatile
     private var isPerformingRun = false
     private val runLock = makeSynchronizedObject()
@@ -88,29 +87,24 @@ internal class FlushCoroutineDispatcher(
      */
     fun flush() = performRun {
         // Run tasks until they're empty in order to executed even ones that are added by the tasks
-        // pending at the start
+        // pending at the start. A task leaves the queue before it runs, so a task that flushes
+        // again, or one that throws, leaves nothing behind that has already run.
         while (true) {
-            synchronized(immediateTasksLock) {
-                if (immediateTasks.isEmpty())
-                    return@performRun
-
-                val tmp = immediateTasksSwap
-                immediateTasksSwap = immediateTasks
-                immediateTasks = tmp
-            }
-
-            immediateTasksSwap.forEach(Runnable::run)
-            immediateTasksSwap.clear()
+            val task = synchronized(immediateTasksLock) { immediateTasks.removeFirstOrNull() }
+                ?: return@performRun
+            task.run()
         }
     }
 
     // the lock is needed to be certain that all tasks will be completed after `flush` method
     private fun performRun(body: () -> Unit) = synchronized(runLock) {
+        // A task may flush again. The run it belongs to is still going when that flush ends.
+        val wasPerformingRun = isPerformingRun
         try {
             isPerformingRun = true
             body()
         } finally {
-            isPerformingRun = false
+            isPerformingRun = wasPerformingRun
         }
     }
 

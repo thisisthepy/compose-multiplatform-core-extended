@@ -140,6 +140,7 @@ class MacosWindowPlatform(
                 decorated = config.decorated,
                 transparent = config.transparent,
             )
+            config.titleBarHeight?.let { created.setTitleBarHeight(it.toDouble()) }
             created.initWindow()
             window = created
         }

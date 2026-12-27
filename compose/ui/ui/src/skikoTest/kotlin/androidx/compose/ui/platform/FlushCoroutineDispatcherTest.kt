@@ -21,6 +21,7 @@ import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
@@ -162,4 +163,49 @@ class FlushCoroutineDispatcherTest {
         channel.trySend(Unit)
         assertTrue(dispatcher.hasImmediateTasks())
     }
+
+    @Test
+    fun a_flush_inside_a_flush_runs_every_task_once_and_in_order() = runTest {
+        val dispatcher = FlushCoroutineDispatcher(scopeThatNeverRuns())
+        val ran = mutableListOf<String>()
+        var busyAfterInnerFlush = false
+        dispatcher.dispatch(EmptyCoroutineContext, Runnable {
+            ran += "first"
+            if (ran.count { it == "first" } == 1) {
+                dispatcher.dispatch(EmptyCoroutineContext, Runnable { ran += "arrived" })
+                dispatcher.flush()
+                busyAfterInnerFlush = dispatcher.hasImmediateTasks()
+            }
+        })
+        dispatcher.dispatch(EmptyCoroutineContext, Runnable { ran += "second" })
+
+        dispatcher.flush()
+
+        assertEquals(listOf("first", "second", "arrived"), ran)
+        assertTrue(busyAfterInnerFlush, "the first task was still running")
+        assertFalse(dispatcher.hasImmediateTasks())
+    }
+
+    @Test
+    fun a_task_that_throws_is_not_run_again_by_the_next_flush() = runTest {
+        val dispatcher = FlushCoroutineDispatcher(scopeThatNeverRuns())
+        val ran = mutableListOf<String>()
+        dispatcher.dispatch(EmptyCoroutineContext, Runnable { ran += "before" })
+        dispatcher.dispatch(EmptyCoroutineContext, Runnable {
+            ran += "throws"
+            throw IllegalStateException("from the task")
+        })
+        dispatcher.dispatch(EmptyCoroutineContext, Runnable { ran += "after" })
+
+        assertFailsWith<IllegalStateException> { dispatcher.flush() }
+        dispatcher.dispatch(EmptyCoroutineContext, Runnable { ran += "new" })
+        dispatcher.flush()
+
+        assertEquals(listOf("before", "throws", "after", "new"), ran)
+    }
+
+    /** A scope whose own dispatcher drops what it is given, so that only a flush runs a task. */
+    private fun scopeThatNeverRuns() = CoroutineScope(object : CoroutineDispatcher() {
+        override fun dispatch(context: CoroutineContext, block: Runnable) = Unit
+    })
 }

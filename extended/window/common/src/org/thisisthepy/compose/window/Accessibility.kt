@@ -125,4 +125,9 @@ data class AccessibleElement(
     val rangeMin: Float? = null,
     val rangeMax: Float? = null,
     val rangeValue: Float? = null,
+    /**
+     * For a combobox: the [id] of the option it points at while focus stays in it, or -1 for
+     * none. Not its [value], which in an editable one is what was typed.
+     */
+    val activeOptionId: Int = -1,
 )

@@ -372,6 +372,15 @@ static struct probe_box probe_grow(struct probe_box box, int32_t by) {
     return box;
 }
 
+/** Stretches [cover] (empty at first) over a 112 px square from [left], [top]: room for a large or scaled pointer. */
+static void probe_cover_pointer(struct probe_box *cover, int32_t left, int32_t top) {
+    int empty = cover->right <= cover->left;
+    if (empty || left < cover->left) cover->left = left;
+    if (empty || top < cover->top) cover->top = top;
+    if (empty || left + 112 > cover->right) cover->right = left + 112;
+    if (empty || top + 112 > cover->bottom) cover->bottom = top + 112;
+}
+
 /** Where marker [which] is looked for inside the border: its half of the area, top or bottom. */
 static struct probe_box probe_mark_area(int which, struct probe_box inner) {
     struct probe_box area = inner;

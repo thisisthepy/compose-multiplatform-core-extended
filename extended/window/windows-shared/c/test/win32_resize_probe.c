@@ -444,6 +444,12 @@ static LONG judge_pointer_x, judge_pointer_y;
 #define JUDGE_POINTER_TRAIL 4
 static LONG judge_pointer_trail_x[JUDGE_POINTER_TRAIL], judge_pointer_trail_y[JUDGE_POINTER_TRAIL];
 static int judge_pointer_trail_count;
+// And a frame can carry the pointer further on than DXGI says: the arrow on the size code's
+// first block, with every place DXGI gave still at the press (compose-multiplatform-core-extended
+// #460). The places the driver last sent it to, on the virtual screen, x in the high half and y
+// in the low one, so the capture thread reads each whole.
+static volatile LONG judge_pointer_sent[JUDGE_POINTER_TRAIL];
+static volatile LONG judge_pointer_sent_count;
 static int judge_covered_marks, judge_covered_codes;
 
 static void judge_line(const char *format, ...) {
@@ -527,18 +533,12 @@ static void judge_frame_on(const struct probe_image *image, LONG area_left, LONG
     // The pointer's shape as a box in the image, with room for a large or scaled cursor.
     struct probe_box pointer = {0, 0, 0, 0};
     if (judge_pointer_shown) {
-        pointer.left = (int32_t)(desk_left + judge_pointer_x - area_left) - 8;
-        pointer.top = (int32_t)(desk_top + judge_pointer_y - area_top) - 8;
-        pointer.right = pointer.left + 112;
-        pointer.bottom = pointer.top + 112;
+        probe_cover_pointer(&pointer, (int32_t)(desk_left + judge_pointer_x - area_left) - 8,
+                            (int32_t)(desk_top + judge_pointer_y - area_top) - 8);
         // And where it was drawn the moves before (see judge_pointer_trail_x).
         for (int past = 0; past < judge_pointer_trail_count; past++) {
-            int32_t left = (int32_t)(desk_left + judge_pointer_trail_x[past] - area_left) - 8;
-            int32_t top = (int32_t)(desk_top + judge_pointer_trail_y[past] - area_top) - 8;
-            if (left < pointer.left) pointer.left = left;
-            if (top < pointer.top) pointer.top = top;
-            if (left + 112 > pointer.right) pointer.right = left + 112;
-            if (top + 112 > pointer.bottom) pointer.bottom = top + 112;
+            probe_cover_pointer(&pointer, (int32_t)(desk_left + judge_pointer_trail_x[past] - area_left) - 8,
+                                (int32_t)(desk_top + judge_pointer_trail_y[past] - area_top) - 8);
         }
     }
     judge_frames++;
@@ -555,6 +555,18 @@ static void judge_frame_on(const struct probe_image *image, LONG area_left, LONG
     struct probe_see see;
     probe_judge_anchor(image, &border, &judge_calibration, pointer, &anchor);
     probe_judge_see(image, &border, &judge_calibration, pointer, &see);
+    if (see.unreadable && judge_pointer_shown) {
+        // Only for a code that does not read, and only for the code: the markers and the
+        // see-through strips are judged as they were. Sent places are the arrow's middle.
+        struct probe_box sent = pointer;
+        LONG count = judge_pointer_sent_count;
+        for (LONG i = 0; i < JUDGE_POINTER_TRAIL && i < count; i++) {
+            LONG place = judge_pointer_sent[i];
+            probe_cover_pointer(&sent, (int32_t)((int16_t)(place >> 16) - area_left) - 48,
+                                (int32_t)((int16_t)(place & 0xFFFF) - area_top) - 48);
+        }
+        probe_judge_see(image, &border, &judge_calibration, sent, &see);
+    }
     judge_covered_marks += anchor.covered;
     judge_covered_codes += see.covered;
     const char *name = probe_phase_names[judged_phase];
@@ -886,6 +898,9 @@ static int drag_moves, drag_lag_max, drag_hold_max_ms;
 static int drag_lags[4096];
 
 static void send_mouse(DWORD flags, int x, int y) {
+    LONG sent = judge_pointer_sent_count;
+    InterlockedExchange(&judge_pointer_sent[sent % JUDGE_POINTER_TRAIL], (LONG)(((ULONG)(uint16_t)x << 16) | (uint16_t)y));
+    InterlockedExchange(&judge_pointer_sent_count, sent + 1);
     INPUT input;
     memset(&input, 0, sizeof input);
     input.type = INPUT_MOUSE;

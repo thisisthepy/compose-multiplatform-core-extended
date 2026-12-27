@@ -30,18 +30,20 @@ static struct dxc_element element(int32_t id, int32_t parent, int32_t role, cons
     strncpy_s(el.label, sizeof el.label, label, _TRUNCATE);
     el.states = states;
     el.actions = actions;
+    el.active_option_id = -1;
     return el;
 }
 
-// The combobox (1) points at [value]; the list box (2) holds Apple (3), Banana (4, marked
+// The combobox (1) holds [value] and points at the option [active]; the list box (2) holds Apple (3), Banana (4, marked
 // selected) and Cherry (5), as compose-rust's renderer gives them.
-static void push(void *window, const char *value, int expanded) {
+static void push(void *window, const char *value, int32_t active, int expanded) {
     struct dxc_element els[5];
     int32_t box = DXC_STATE_ENABLED | DXC_STATE_FOCUSABLE | DXC_STATE_FOCUSED | DXC_STATE_EXPANDABLE;
     if (expanded) box |= DXC_STATE_EXPANDED;
     els[0] = element(1, -1, DXC_ROLE_COMBO_BOX, "Fruit", 20, box, DXC_ACTION_PRESS);
     strncpy_s(els[0].value, sizeof els[0].value, value, _TRUNCATE);
     els[0].flags = DXC_ELEMENT_HAS_VALUE;
+    els[0].active_option_id = active;
     els[1] = element(2, -1, DXC_ROLE_LIST, "", 52, DXC_STATE_ENABLED, 0);
     els[1].height = 90;
     els[2] = element(3, 2, DXC_ROLE_LIST_ITEM, "Apple", 52, DXC_STATE_ENABLED, DXC_ACTION_PRESS);
@@ -67,7 +69,7 @@ int main(int argc, char **argv) {
         printf("combobox gate: FAIL the window did not open\n");
         return 1;
     }
-    push(window.window, "Banana", 1);
+    push(window.window, "Banana", 4, 1);
     pump(window.window, 0.2);
 
     struct combobox_probe probe;
@@ -85,12 +87,12 @@ int main(int argc, char **argv) {
         LONG stage = InterlockedCompareExchange(&probe.stage, 0, 0);
         if (stage == 5) break;
         if (stage == 1 && answered < 1) {
-            push(window.window, "Cherry", 1);  // focus stays in the combobox
+            push(window.window, "Cherry", 5, 1);  // focus stays in the combobox
             answered = 1;
             pump(window.window, 0.05);
             InterlockedExchange(&probe.stage, 2);
         } else if (stage == 3 && answered < 3) {
-            push(window.window, "Cherry", 0);
+            push(window.window, "Cherry", 5, 0);
             answered = 3;
             pump(window.window, 0.05);
             InterlockedExchange(&probe.stage, 4);
@@ -110,7 +112,7 @@ int main(int argc, char **argv) {
     else printf("combobox gate: FAIL %s\n", probe.failure);
     fflush(stdout);
     if (hold > 0) {
-        push(window.window, "Banana", 1);
+        push(window.window, "Banana", 4, 1);
         printf("combobox gate: holding the window %d s for Narrator\n", hold);
         fflush(stdout);
         pump(window.window, hold);

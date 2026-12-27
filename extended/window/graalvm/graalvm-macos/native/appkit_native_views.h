@@ -156,9 +156,20 @@ static DxcSlotContainer *dxc_nv_slot_of(NSResponder *responder) {
     return nil;
 }
 
+static void dxc_nv_apply(DxcSlotContainer *slot, BOOL regionChanged);
+
 @implementation DxcSlotContainer
 
 - (void)dealloc { free(_holes); }
+
+// The root changed size. AppKit's own autoresizing moves the slot by the difference from wherever
+// it is, and the scene's view, resized first, may have drawn and placed the slot at the new height
+// already: moved again, the slot was off by the whole change in height and stayed there. So it is
+// placed from its region instead, which comes out the same however often it is done.
+- (void)resizeWithOldSuperviewSize:(NSSize)oldSize {
+    (void)oldSize;
+    dxc_nv_apply(self, NO);
+}
 
 - (struct dxc_nv_rect)dxcBounds {
     return _hasClip ? dxc_nv_intersect(_frame, _clip) : _frame;

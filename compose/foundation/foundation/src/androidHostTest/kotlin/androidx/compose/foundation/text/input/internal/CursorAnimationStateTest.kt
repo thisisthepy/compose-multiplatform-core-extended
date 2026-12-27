@@ -16,6 +16,8 @@
 
 package androidx.compose.foundation.text.input.internal
 
+import androidx.compose.ui.InternalComposeUiApi
+import androidx.compose.ui.platform.CaretBlink
 import com.google.common.truth.Truth.assertThat
 import kotlin.test.Test
 import kotlinx.coroutines.CoroutineStart
@@ -30,6 +32,7 @@ import org.junit.runners.JUnit4
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(JUnit4::class)
+@OptIn(InternalComposeUiApi::class)
 class CursorAnimationStateTest {
 
     private val animationState = CursorAnimationState(true)
@@ -54,6 +57,24 @@ class CursorAnimationStateTest {
         assertThat(animationState.cursorAlpha).isEqualTo(1f)
 
         job.cancel()
+    }
+
+    @Test
+    fun aBlinkIsCountedAndTheCaretShowingItselfIsNot() = runTest {
+        val before = CaretBlink.count
+        val job = launch { animationState.snapToVisibleAndAnimate() }
+        runCurrent()
+        assertThat(animationState.cursorAlpha).isEqualTo(1f)
+        assertThat(CaretBlink.count - before).isEqualTo(0)
+
+        testScheduler.advanceTimeBy(501)
+        assertThat(CaretBlink.count - before).isEqualTo(1)
+        testScheduler.advanceTimeBy(500)
+        assertThat(CaretBlink.count - before).isEqualTo(2)
+
+        job.cancel()
+        runCurrent()
+        assertThat(CaretBlink.count - before).isEqualTo(2)
     }
 
     @Test

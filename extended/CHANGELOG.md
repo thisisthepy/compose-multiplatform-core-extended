@@ -21,6 +21,32 @@ adds: the window modules, the design systems, the skiko scripts and the packagin
   It uses parts of Windows that are not documented, looked up at run time; where one is missing,
   and on Windows 10, a drag is drawn as before and the log says why.
 
+- **Fix.** On macOS a drag read after its button came up still says the button was held, and a move
+  read after a later press says none was (#483). The scene was told what the system had down when
+  the event was read, so it made a release or a press of its own in the wrong place.
+
+- **Feature.** With `COMPOSE_WINDOW_POINTER_LOG=1` a Kotlin/Native macOS window writes a line on
+  standard error for each mouse event: what AppKit sent, the buttons the system has down, and what
+  the scene was given. It writes places, buttons and times, and no text (dioxus-compose#374).
+
+- **Feature.** A macOS window takes the height of the bar the application draws under the title bar
+  (compose-rust#1302): `WindowConfig.titleBarHeight`, `MacosWindow.setTitleBarHeight(points)` on
+  Kotlin/Native and `NativeWindow.setTitleBarHeight(points)` on GraalVM. The window buttons are
+  centred in it, the caption is that high, and both hold through resizes, a new title or
+  appearance and full screen. The height is held between 28 points and the system's own bar.
+  Without it nothing changes.
+
+- **Fix.** A request to quit a macOS application makes its loop return, so what the application does
+  after the loop is done; AppKit's own answer ends the process inside the loop (compose-rust#1308).
+  It covers the Dock, a logout, a shutdown and Quit (Command-Q) in the application menu. On
+  Kotlin/Native an application that runs in `NSApplication.run()` calls the new
+  `MacosApplicationLoop.install()` first, which also gives it a menu with Hide and Quit, and
+  `quitRequested` tells a quit from a last window closed. On GraalVM `isWindowClosed()` answers true.
+  `installApplicationMenu()` without a name uses the application's.
+- **Fix.** Screen readers on Windows, Linux and macOS hear which option an editable combobox points
+  at. The windows matched the option by the combobox's value, which in an editable one is what was
+  typed; they now follow its id, `AccessibleElement.activeOptionId`. `struct dxc_element` ends in
+  `active_option_id` and is 504 bytes (compose-rust#942).
 - **Fix.** `common` compiles as a module for the JVM alone (#441). `Win32Idc` is internal now, in
   place of the annotation that kept it out of an Objective-C header and that Kotlin accepts in
   common sources only; read a cursor's number from `CursorShape.win32Idc`.

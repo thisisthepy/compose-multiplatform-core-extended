@@ -46,20 +46,13 @@ fun declaredDescriptionOf(text: String?): DeclaredDescription? {
 
 /**
  * The index of the option the combobox at [combobox] points at: the [ElementRole.LIST_ITEM]
- * whose label is the combobox's value, a [AccessibleState.SELECTED] one first where several
- * are, else the first. -1 for none, and for an element that is not a combobox.
+ * whose id is its [AccessibleElement.activeOptionId]. -1 for none, for an id no option has, and
+ * for an element that is not a combobox.
  */
 fun activeOptionIndex(elements: List<AccessibleElement>, combobox: Int): Int {
     val box = elements.getOrNull(combobox) ?: return -1
-    if (box.role != ElementRole.COMBO_BOX) return -1
-    val name = box.value?.takeIf { it.isNotEmpty() } ?: return -1
-    var first = -1
-    for ((index, element) in elements.withIndex()) {
-        if (element.role != ElementRole.LIST_ITEM || element.label != name) continue
-        if (element.states and AccessibleState.SELECTED != 0) return index
-        if (first < 0) first = index
-    }
-    return first
+    if (box.role != ElementRole.COMBO_BOX || box.activeOptionId < 0) return -1
+    return elements.indexOfFirst { it.role == ElementRole.LIST_ITEM && it.id == box.activeOptionId }
 }
 
 /** For each element, the index of its active option ([activeOptionIndex]), or -1. */

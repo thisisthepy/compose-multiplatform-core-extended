@@ -155,8 +155,16 @@ class WheelScrollTest {
      * 16, 32, and a momentum phase of Begin 1, Continue 2, End 3 as momentumPhase 1, 4, 8
      * (docs/trackpad-pan.md, "Tests"). kCGScrollWheelEventIsContinuous is not set: the unit
      * already decides hasPreciseScrollingDeltas, and setting it scales the deltas by ten.
+     *
+     * [at] is when it happened, as the uptime in seconds.
      */
-    private fun Fixture.scroll(vertical: Int, unit: CGScrollEventUnit, phase: Long = 0, momentum: Long = 0) {
+    private fun Fixture.scroll(
+        vertical: Int,
+        unit: CGScrollEventUnit,
+        phase: Long = 0,
+        momentum: Long = 0,
+        at: Double = NSProcessInfo.processInfo.systemUptime,
+    ) {
         val made = CGEventCreateScrollWheelEvent2(
             source = null,
             units = unit,
@@ -167,7 +175,7 @@ class WheelScrollTest {
         )!!
         // A scroll event made with no source has timestamp 0 (WindowEvent.TIME_UNKNOWN once read
         // back); AppKit's own carry the uptime, in nanoseconds here, seconds in NSEvent.timestamp.
-        CGEventSetTimestamp(made, (NSProcessInfo.processInfo.systemUptime * 1e9).toULong())
+        CGEventSetTimestamp(made, (at * 1e9).toULong())
         if (phase != 0L) CGEventSetIntegerValueField(made, kCGScrollWheelEventScrollPhase, phase)
         if (momentum != 0L) CGEventSetIntegerValueField(made, kCGScrollWheelEventMomentumPhase, momentum)
         try {
@@ -277,11 +285,25 @@ class WheelScrollTest {
             it.kind == WindowEvent.SCROLL
     }
 
-    /** Two fingers down, pushed up 40 points three times (natural scrolling on), lifted. */
-    private fun Fixture.pushUpThreeTimes() {
-        scroll(0, kCGScrollEventUnitPixel, phase = CG_BEGAN)
-        repeat(3) { scroll(-40, kCGScrollEventUnitPixel, phase = CG_CHANGED) }
-        scroll(0, kCGScrollEventUnitPixel, phase = CG_ENDED)
+    /**
+     * Two fingers down, pushed up 40 points three times (natural scrolling on), lifted [rest]
+     * seconds after the last push.
+     *
+     * The events carry times [PAN_STEP] apart, not the times this loop got to them. The speed at
+     * the lift comes from those times, and a push more than 40 ms before the next event counts as
+     * fingers at rest, so on a slow machine the clock's own times lost the fling. Pushes waiting
+     * together are added up, with the last one's time, so the whole gesture has to fit in 40 ms.
+     *
+     * The gesture is over by the time it is sent, as a real one is: the scene gives an event from
+     * the future the time it is now, and the times between such events would be lost.
+     */
+    private fun Fixture.pushUpThreeTimes(rest: Double = PAN_STEP) {
+        val long = 3 * PAN_STEP + rest
+        turn(long + 0.1)
+        val began = NSProcessInfo.processInfo.systemUptime - long - 0.05
+        scroll(0, kCGScrollEventUnitPixel, phase = CG_BEGAN, at = began)
+        for (push in 1..3) scroll(-40, kCGScrollEventUnitPixel, phase = CG_CHANGED, at = began + push * PAN_STEP)
+        scroll(0, kCGScrollEventUnitPixel, phase = CG_ENDED, at = began + 3 * PAN_STEP + rest)
     }
 
     @Test
@@ -308,6 +330,17 @@ class WheelScrollTest {
         assertTrue(lifted >= 120 * f.scale - 1, "three moves of 40 points are ${120 * f.scale} pixels, was $lifted")
         val flung = f.settled()
         assertTrue(flung > lifted, "the lift flings the column on, from $lifted to $flung")
+    }
+
+    @Test
+    fun fingers_that_rest_before_the_lift_do_not_fling() = withColumn { f ->
+        f.moveTo(COLUMN_X + 75.0, COLUMN_Y + 75.0)
+        f.pushUpThreeTimes(rest = 0.1)
+        val stopped = f.settled()
+        assertTrue(
+            abs(stopped - 120 * f.scale) <= 1.0,
+            "three moves of 40 points and no fling are ${120 * f.scale} pixels, was $stopped",
+        )
     }
 
     @Test
@@ -340,6 +373,9 @@ class WheelScrollTest {
         const val CG_MOMENTUM_BEGIN = 1L
         const val CG_MOMENTUM_CONTINUE = 2L
         const val CG_MOMENTUM_END = 3L
+
+        /** Seconds between a gesture's events: a trackpad's 120 a second, rounded to whole ms. */
+        const val PAN_STEP = 0.008
 
         // Clear of the top left corner, where every scroll used to land.
         const val COLUMN_X = 100

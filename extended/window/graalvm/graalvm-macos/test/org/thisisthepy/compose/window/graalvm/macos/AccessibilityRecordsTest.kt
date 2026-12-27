@@ -105,7 +105,7 @@ class AccessibilityRecordsTest {
     fun issue419_a_combobox_links_to_its_list_box_and_the_active_option_is_a_selected_child() {
         val elements = listOf(
             AccessibleElement(
-                ElementRole.COMBO_BOX, 0f, 0f, 100f, 30f, "Fruit", id = 1, value = "Banana",
+                ElementRole.COMBO_BOX, 0f, 0f, 100f, 30f, "Fruit", id = 1, value = "Ban", activeOptionId = 4,
                 states = AccessibleState.ENABLED or AccessibleState.FOCUSED or AccessibleState.EXPANDABLE,
             ),
             AccessibleElement(ElementRole.LIST, 0f, 30f, 100f, 60f, "", id = 2),

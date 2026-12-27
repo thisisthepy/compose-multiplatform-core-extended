@@ -231,21 +231,16 @@ static inline int32_t dxc_uia_hit(const struct dxc_element *elements, int32_t co
 
 /**
  * The option the combobox at [combobox] points at while focus stays in it (#419), or -1: the
- * list item whose label is the combobox's value, a selected one first where several are, else
- * the first. The same rule as common's activeOptionIndex.
+ * list item with the id it gives. The same rule as common's activeOptionIndex.
  */
 static inline int32_t dxc_uia_active_option(const struct dxc_element *elements, int32_t count, int32_t combobox) {
     if (combobox < 0 || combobox >= count) return -1;
     const struct dxc_element *box = &elements[combobox];
-    if (box->role != DXC_ROLE_COMBO_BOX || !(box->flags & DXC_ELEMENT_HAS_VALUE) || box->value[0] == 0) return -1;
-    int32_t first = -1;
+    if (box->role != DXC_ROLE_COMBO_BOX || box->active_option_id < 0) return -1;
     for (int32_t i = 0; i < count; i++) {
-        const struct dxc_element *el = &elements[i];
-        if (el->role != DXC_ROLE_LIST_ITEM || strncmp(el->label, box->value, sizeof el->label) != 0) continue;
-        if (el->states & DXC_STATE_SELECTED) return i;
-        if (first < 0) first = i;
+        if (elements[i].role == DXC_ROLE_LIST_ITEM && elements[i].id == box->active_option_id) return i;
     }
-    return first;
+    return -1;
 }
 
 #endif
