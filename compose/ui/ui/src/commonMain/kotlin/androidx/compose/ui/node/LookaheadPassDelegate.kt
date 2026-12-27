@@ -159,7 +159,8 @@ internal class LookaheadPassDelegate(
 
     override val alignmentLines: AlignmentLines = LookaheadAlignmentLines(this)
 
-    private val _childDelegates = MutableVector<LookaheadPassDelegate>()
+    // Fork: made with no room, as most nodes are leaves.
+    private val _childDelegates = MutableVector<LookaheadPassDelegate>(0)
 
     internal fun onApproachPlacement() {
         if (_placedState == PlacedState.IsNotPlaced) {

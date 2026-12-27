@@ -143,7 +143,8 @@ internal class MeasurePassDelegate(private val layoutNodeLayoutDelegate: LayoutN
 
     override val alignmentLines: AlignmentLines = LayoutNodeAlignmentLines(this)
 
-    private val _childDelegates = MutableVector<MeasurePassDelegate>()
+    // Fork: made with no room, as most nodes are leaves.
+    private val _childDelegates = MutableVector<MeasurePassDelegate>(0)
 
     internal var childDelegatesDirty: Boolean = true
     internal val childDelegates: List<MeasurePassDelegate>

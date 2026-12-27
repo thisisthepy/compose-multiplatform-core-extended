@@ -91,10 +91,16 @@ internal sealed class AlignmentLines(val alignmentLinesOwner: AlignmentLinesOwne
             }
     }
 
-    /** The alignment lines of this layout, inherited + intrinsic */
-    private val alignmentLineMap: MutableMap<AlignmentLine, Int> = hashMapOf()
+    /**
+     * The alignment lines of this layout, inherited + intrinsic. Fork: null until there is one,
+     * as most layouts never have any.
+     */
+    private var alignmentLineMap: MutableMap<AlignmentLine, Int>? = null
 
-    fun getLastCalculation(): Map<AlignmentLine, Int> = alignmentLineMap
+    fun getLastCalculation(): Map<AlignmentLine, Int> = alignmentLineMap ?: emptyMap()
+
+    private fun mutableAlignmentLineMap(): MutableMap<AlignmentLine, Int> =
+        alignmentLineMap ?: hashMapOf<AlignmentLine, Int>().also { alignmentLineMap = it }
 
     protected abstract val NodeCoordinator.alignmentLinesMap: Map<AlignmentLine, Int>
 
@@ -129,9 +135,10 @@ internal sealed class AlignmentLines(val alignmentLinesOwner: AlignmentLinesOwne
                 })
                 .fastRoundToInt()
         // If the line was already provided by a previous child, merge the values.
-        alignmentLineMap[alignmentLine] =
-            if (alignmentLine in alignmentLineMap) {
-                alignmentLine.merge(alignmentLineMap.getValue(alignmentLine), positionInContainer)
+        val lines = mutableAlignmentLineMap()
+        lines[alignmentLine] =
+            if (alignmentLine in lines) {
+                alignmentLine.merge(lines.getValue(alignmentLine), positionInContainer)
             } else {
                 positionInContainer
             }
@@ -139,7 +146,7 @@ internal sealed class AlignmentLines(val alignmentLinesOwner: AlignmentLinesOwne
 
     /** Recalculate alignment lines from all the children. */
     fun recalculate() {
-        alignmentLineMap.clear()
+        alignmentLineMap?.clear()
         alignmentLinesOwner.forEachChildAlignmentLinesOwner { childOwner ->
             if (childOwner.placeOrder == LayoutNode.NotPlacedPlaceOrder)
                 return@forEachChildAlignmentLinesOwner
@@ -156,7 +163,7 @@ internal sealed class AlignmentLines(val alignmentLinesOwner: AlignmentLinesOwne
                 }
             }
             // Add alignment lines on the child node.
-            childOwner.alignmentLines.alignmentLineMap.forEach { (childLine, linePosition) ->
+            childOwner.alignmentLines.alignmentLineMap?.forEach { (childLine, linePosition) ->
                 addAlignmentLine(childLine, linePosition, childOwner.innerCoordinator)
             }
 
@@ -169,7 +176,8 @@ internal sealed class AlignmentLines(val alignmentLinesOwner: AlignmentLinesOwne
                 coordinator = coordinator.wrappedBy!!
             }
         }
-        alignmentLineMap += alignmentLinesOwner.innerCoordinator.alignmentLinesMap
+        val ownLines = alignmentLinesOwner.innerCoordinator.alignmentLinesMap
+        if (ownLines.isNotEmpty()) mutableAlignmentLineMap() += ownLines
         dirty = false
     }
 
