@@ -14,6 +14,11 @@
 
 ### 창 모듈 (`org.thisisthepy.compose.window`)
 
+- **기능.** Windows 11 에서 창 가장자리를 끌면 새 크기와 그 그림이 한 번에 화면에 나옵니다
+  (compose-rust#364). 전에는 크기가 먼저 바뀌고 그림이 2~4 ms 뒤에 와서, 새 크기에 이전 그림이 보이는
+  때가 가끔 있었습니다 (compose-rust#1175). 문서에 없는 Windows 기능을 실행할 때 찾아 씁니다. 그
+  기능이 없거나 Windows 10 이면 전과 같이 그리고, 이유를 로그에 남깁니다.
+
 - **추가.** `COMPOSE_WINDOW_POINTER_LOG=1` 이면 Kotlin/Native macOS 창이 마우스 사건마다 표준 오류에 한
   줄을 적습니다. AppKit 이 보낸 것, 시스템에서 눌려 있는 단추, 장면에 준 것을 적습니다. 자리와 단추,
   시각만 적고 글자는 적지 않습니다 (dioxus-compose#374).

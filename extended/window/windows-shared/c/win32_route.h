@@ -60,6 +60,16 @@
 //   frame is in the redirection surface; after a drag at WM_EXITSIZEMOVE, with a frame of the
 //   size it ended at. Frames go back to the GPU on the next turn of the message loop.
 //
+// A drag on Windows 11 is the exception (compose-rust#364). Inside the size-move loop, and only
+// there, Windows hands out a resize token with each new size, and a commit that carries it is
+// composed together with the window's rectangle however late it comes. So where the window can
+// make such a commit, a drag's frames stay on the visual: each step's frame is committed with
+// the step's token, after the step before it was composed. Painting into the redirection surface
+// leaves the new rectangle with the old picture between the size and the copy, a gap of 2 to
+// 4 ms in most steps and 40 ms in one that stalled (compose-rust#1175), which no wait can close.
+// The first step that gets no token ends this for the rest of its drag: the next step hands the
+// frames to the redirection surface, as every drag does where there is no such commit.
+//
 // Pure arithmetic on a few numbers, so it compiles and is tested anywhere; what the answers lead
 // to (a copy, a commit, a wait) is the window's.
 
@@ -94,16 +104,20 @@ struct dxc_route {
     int32_t ahead_height;
     // Between WM_ENTERSIZEMOVE and WM_EXITSIZEMOVE.
     int dragging;
+    // This drag's steps are committed with their resize tokens, so frames stay on the visual.
+    int bound;
 };
 
 /**
  * WM_NCCALCSIZE (or WM_WINDOWPOSCHANGING) with the client size the window has and the one it is
  * about to take. A different size while frames go to the visual asks for the handoff to the
- * redirection surface, before the window takes it; anything else asks for nothing.
+ * redirection surface, before the window takes it; anything else asks for nothing, a step of a
+ * bound drag included.
  */
 static int dxc_route_size_change(const struct dxc_route *route, int32_t now_width, int32_t now_height,
                                  int32_t new_width, int32_t new_height) {
     if (new_width == now_width && new_height == now_height) return DXC_ROUTE_NOTHING;
+    if (route->bound) return DXC_ROUTE_NOTHING;
     return route->sink == DXC_ROUTE_COMPOSITION ? DXC_ROUTE_TO_REDIRECTION : DXC_ROUTE_NOTHING;
 }
 
@@ -208,6 +222,30 @@ static void dxc_route_on_composition(struct dxc_route *route) {
 
 static void dxc_route_drag(struct dxc_route *route, int dragging) {
     route->dragging = dragging != 0;
+    route->bound = 0;
+}
+
+/**
+ * A drag has begun on a window that [can] commit a frame with a resize token: its steps are
+ * bound, unless frames are not on the visual (an earlier size has not settled).
+ */
+static void dxc_route_bind(struct dxc_route *route, int can) {
+    route->bound = can && route->dragging && route->sink == DXC_ROUTE_COMPOSITION;
+}
+
+/** Whether a drag step's frame is committed with its size. */
+static int dxc_route_is_bound(const struct dxc_route *route) {
+    return route->bound;
+}
+
+/**
+ * The window took a new size and Windows [gave] a resize token for it or did not. One when the
+ * step's commit is to carry it. No token ends the binding for the rest of the drag.
+ */
+static int dxc_route_step_token(struct dxc_route *route, int gave) {
+    if (!route->bound) return 0;
+    if (!gave) route->bound = 0;
+    return route->bound;
 }
 
 /**

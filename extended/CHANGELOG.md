@@ -15,6 +15,12 @@ adds: the window modules, the design systems, the skiko scripts and the packagin
 
 ### Window modules (`org.thisisthepy.compose.window`)
 
+- **Feature.** On Windows 11 a drag of a window's edge brings each new size and its picture to the
+  screen as one change (compose-rust#364). Before, the size came first and the picture 2 to 4 ms
+  later, and now and then the screen showed the new size with the old picture (compose-rust#1175).
+  It uses parts of Windows that are not documented, looked up at run time; where one is missing,
+  and on Windows 10, a drag is drawn as before and the log says why.
+
 - **Fix.** On macOS a drag read after its button came up still says the button was held, and a move
   read after a later press says none was (#483). The scene was told what the system had down when
   the event was read, so it made a release or a press of its own in the wrong place.
