@@ -310,6 +310,9 @@ consumer is told the module does not support the platform. Material 2's navigati
 adaptive family and the navigation suite are not on the list, because each depends on a
 published artifact with no Linux variant.
 
+`--ui-test` adds `ui-test`, for an application that runs its Compose UI tests on Kotlin/Native
+(`runComposeUiTest`). The desktop JVM has it without the option.
+
 The runtime and `runtime-saveable` are on the list although they carry no classes. They are compatibility stubs that point at the
 androidx artifacts, as JetBrains' are, and the modules above name them at this fork's version.
 

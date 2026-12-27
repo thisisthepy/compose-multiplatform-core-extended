@@ -206,6 +206,18 @@ done
 tvos_rooted="$("$compose/publish-local.sh" --list --all-roots tvosArm64)"
 ! grep -q 'material:material:publishTvos' <<< "$tvos_rooted" || fail "material is published for tvOS, which upstream does not"
 
+# --ui-test is for an application that runs its UI tests natively. Its task is not optional, so a
+# target that lost the library fails the publication and not the application's build.
+ui_test="$("$compose/publish-local.sh" --list --ui-test macosArm64 linuxX64 linuxArm64 mingwX64 tvosArm64)"
+for target in MacosArm64 LinuxX64 LinuxArm64 MingwX64; do
+    grep -qx ":compose:ui:ui-test:publish${target}PublicationToMavenLocal" <<< "$ui_test" ||
+        fail "--ui-test does not publish ui-test for $target"
+done
+grep -qx '?:compose:ui:ui-test:publishKotlinMultiplatformDecoratedPublicationToMavenLocal' <<< "$ui_test" || fail "--ui-test does not ask for the root of ui-test"
+! grep -q 'ui-test:publishTvos' <<< "$ui_test" || fail "--ui-test publishes ui-test for tvOS, which it is not built for"
+without="$("$compose/publish-local.sh" --list macosArm64 linuxX64 linuxArm64 mingwX64)"
+! grep -q 'ui:ui-test:' <<< "$without" || fail "ui-test is published for a native target that did not ask for it"
+
 ios="$("$compose/publish-local.sh" --list --all-modules iosArm64 js wasmJs)"
 grep -qx '?:compose:ui:ui:publishIosArm64PublicationToMavenLocal' <<< "$ios" || fail "iosArm64 does not publish ui for its target"
 grep -qx '?:compose:ui:ui-uikit:publishIosArm64PublicationToMavenLocal' <<< "$ios" || fail "iosArm64 does not publish ui-uikit"

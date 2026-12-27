@@ -274,6 +274,9 @@ python3 extended/compose/check-local.py             # ~/.m2 에 남은 것이 �
 않는다는 답을 받습니다. Material 2 의 navigation, adaptive 계열, navigation suite 는 목록에 없습니다.
 각각 Linux 변형이 없는 배포 아티팩트에 의존하기 때문입니다.
 
+`--ui-test` 를 주면 `ui-test` 도 배포합니다. Compose UI 시험(`runComposeUiTest`)을 Kotlin/Native 에서
+돌리는 애플리케이션을 위한 것입니다. 데스크톱 JVM 에는 이 옵션이 없어도 들어 있습니다.
+
 runtime 과 `runtime-saveable` 도 목록에 있습니다. 클래스는
 없습니다. JetBrains 의 것과 같이 androidx 아티팩트를 가리키는 호환 스텁이고, 위 모듈들이 이 포크의
 버전으로 그것들을 찾기 때문입니다.
