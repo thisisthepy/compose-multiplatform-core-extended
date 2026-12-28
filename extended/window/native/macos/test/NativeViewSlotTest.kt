@@ -752,6 +752,83 @@ class NativeViewSlotTest {
         }
     }
 
+    /**
+     * When the page shows after its slot does, and what stands there before (#504). Each page is
+     * new. The page puts "drawn" in its title in its second animation frame, and the times of
+     * that and of the first picture with the page in it are printed side by side. The pages run
+     * past the five seconds at rest after which the window fits its drawable.
+     */
+    @Test
+    fun how_long_a_web_page_takes_to_show_after_its_slot_does() = withSlot { f, _ ->
+        f.views.setVisible(1, false)
+        val opened = kotlin.time.TimeSource.Monotonic.markNow()
+        val late = ArrayList<String>()
+        repeat(12) { round ->
+            var ready: WebView? = null
+            var loaded = false
+            var pageTitle = ""
+            val web = AppleWebViewHost().create(
+                WebViewConfig(html = "<!doctype html><style>html,body{margin:0;height:100%;background:#ff0000}</style>"),
+                object : WebViewListener {
+                    override fun onReady(view: WebView) {
+                        ready = view
+                    }
+
+                    override fun onLoadFinished(url: String, success: Boolean) {
+                        loaded = success
+                    }
+
+                    override fun onTitleChanged(title: String) {
+                        pageTitle = title
+                    }
+                },
+            )
+            try {
+                val begun = kotlin.time.TimeSource.Monotonic.markNow()
+                while (ready == null || !loaded) {
+                    check(begun.elapsedNow().inWholeSeconds < 20) { "the web view did not load" }
+                    turn(0.02)
+                }
+                val load = begun.elapsedNow().inWholeMilliseconds
+                assertTrue(f.views.attach(2, web.handle))
+                f.views.setFrameAndVisibleRegion(
+                    2, f.px(SLOT_X), f.px(SLOT_Y), f.px(SLOT_W), f.px(SLOT_H), clip = null, holes = emptyList(),
+                )
+                f.views.setVisible(2, true)
+                val shown = kotlin.time.TimeSource.Monotonic.markNow()
+                web.evaluateJavaScript(
+                    "requestAnimationFrame(function(){requestAnimationFrame(function(){document.title='drawn'})});1",
+                ) {}
+                val before = LinkedHashMap<String, Long>()
+                var red = -1L
+                var said = -1L
+                while ((red < 0 || said < 0) && shown.elapsedNow().inWholeSeconds < 8) {
+                    turn(0.01)
+                    if (said < 0 && pageTitle == "drawn") said = shown.elapsedNow().inWholeMilliseconds
+                    if (red >= 0) continue
+                    val at = shown.elapsedNow().inWholeMilliseconds
+                    val image = f.image()
+                    if (image == null) {
+                        before.getOrPut("no image") { at }
+                    } else if (image.at(SLOT_X + SLOT_W - 10, SLOT_Y + SLOT_H - 10) == 'V') {
+                        red = at
+                    } else {
+                        before.getOrPut(image.colourAt(SLOT_X + SLOT_W - 10, SLOT_Y + SLOT_H - 10)) { at }
+                    }
+                }
+                val line = "web page $round, ${opened.elapsedNow().inWholeMilliseconds} ms into the window: " +
+                    "loaded after $load ms, in the picture $red ms after its slot showed, " +
+                    "said it had drawn at $said ms, before that: $before"
+                println("native view: $line")
+                if (red < 0) late += line
+            } finally {
+                f.views.detach(2)
+                web.destroy()
+            }
+        }
+        assertTrue(late.isEmpty(), "a page never came into the picture:\n" + late.joinToString("\n"))
+    }
+
     private companion object {
         // The slot, in content points.
         const val SLOT_X = 60
