@@ -418,7 +418,10 @@ picture does, and judges every frame of the drag against it:
   is faulty, "shifted by N px".
 - see-through: no backdrop pixel on 14 rows and 14 columns across the area inside the border,
   and the size the picture spells is the size inside the border. Otherwise "see-through N px
-  at the right" (or another edge), or "frame of another size".
+  at the right" (or another edge), or "frame of another size". A capture can carry the
+  pointer's arrow, drawn over the size code; such a frame is counted as covered
+  (`probe: COVERED`) only when the arrow at one place the pointer was sent to explains every
+  wrong block, and the rest of the code reads exactly right.
 
 Every frame counts; there is no allowance for one frame. Each run prints
 `probe: anchor <mode> judged N faulty M max shift S px ...` and

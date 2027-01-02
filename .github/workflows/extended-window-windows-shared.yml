@@ -639,6 +639,8 @@ jobs:
           done
           echo "frames whose size code does not read, every run: where the pointer was, and what DXGI and the driver said"
           grep 'size code does not read\|probe: POINTER\|probe: saved' out/judge-*.log | grep -A2 'size code does not read' | head -60 || true
+          echo "frames whose size code is right but for the pointer's arrow, every run: not judged by the code"
+          grep 'probe: COVERED' out/judge-*.log | head -60 || true
           exit $status
 
       # Splits of origin-moving drag steps (README, "A size change"): a step that moves the

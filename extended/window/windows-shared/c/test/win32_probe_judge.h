@@ -372,6 +372,11 @@ static struct probe_box probe_grow(struct probe_box box, int32_t by) {
     return box;
 }
 
+/** Whether [inside] lies wholly in [box]. */
+static int probe_box_holds(struct probe_box box, struct probe_box inside) {
+    return inside.left >= box.left && inside.top >= box.top && inside.right <= box.right && inside.bottom <= box.bottom;
+}
+
 /** Stretches [cover] (empty at first) over a 112 px square from [left], [top]: room for a large or scaled pointer. */
 static void probe_cover_pointer(struct probe_box *cover, int32_t left, int32_t top) {
     int empty = cover->right <= cover->left;
@@ -423,6 +428,7 @@ struct probe_calibration {
     int ok;
     int32_t top_right_x, bottom_right_x;  // inner.right - marker.right
     int32_t bottom_left_y, bottom_right_y;  // inner.bottom - marker.bottom
+    int32_t top_left_x, top_left_y;  // top-left marker's left and top - inner's left and top
     int32_t extra_width, extra_height;  // picture size - inner size
     int32_t picture_width, picture_height;
 };
@@ -449,6 +455,8 @@ static int probe_calibrate(const struct probe_image *image, int32_t width, int32
     calibration->bottom_right_x = border.inner.right - marks[PROBE_MARK_BOTTOM_RIGHT].right;
     calibration->bottom_left_y = border.inner.bottom - marks[PROBE_MARK_BOTTOM_LEFT].bottom;
     calibration->bottom_right_y = border.inner.bottom - marks[PROBE_MARK_BOTTOM_RIGHT].bottom;
+    calibration->top_left_x = marks[PROBE_MARK_TOP_LEFT].left - border.inner.left;
+    calibration->top_left_y = marks[PROBE_MARK_TOP_LEFT].top - border.inner.top;
     calibration->extra_width = picture_width - (border.inner.right - border.inner.left);
     calibration->extra_height = picture_height - (border.inner.bottom - border.inner.top);
     calibration->ok = 1;
@@ -559,6 +567,112 @@ static void probe_judge_anchor(const struct probe_image *image, const struct pro
     }
 }
 
+/**
+ * The box of the arrow drawn for a pointer sent to [x], [y] (its hot spot), when the system's
+ * cursors are [cursor_width] by [cursor_height] (SM_CXCURSOR, SM_CYCURSOR at the window's
+ * scale): one cursor image around the hot spot.
+ *
+ * A drag shows a resize arrow, whose hot spot is its middle. In captured frames the diagonal
+ * one reaches 8 px each way from the place sent at 100 % (cursors of 32 px), and 16 px at
+ * 200 % (64 px), where the vertical one reaches 23 px. Half a cursor, 16 and 32 px, holds them
+ * with a few px to spare, which a block that the arrow's tip only touches needs: the whole
+ * block has to lie in the box.
+ */
+static struct probe_box probe_arrow_box(int32_t x, int32_t y, int32_t cursor_width, int32_t cursor_height) {
+    struct probe_box box = {x - cursor_width / 2, y - cursor_height / 2, x + cursor_width / 2, y + cursor_height / 2};
+    return box;
+}
+
+/** The size code of a frame, pixel by pixel, against the one its border calls for. */
+struct probe_code {
+    int placed;  // the top-left marker, or what is left of it, is where the border puts it
+    int mark_whole;  // that marker is all there
+    struct probe_box mark;  // where it belongs
+    int32_t x, y;  // where the code's first block belongs
+    uint64_t wrong;  // a bit a block, the first in bit 0: it has a pixel that is not its colour
+    uint64_t replaced;  // the blocks among those that are one other colour from edge to edge
+};
+
+static struct probe_box probe_code_block(const struct probe_code *code, int block) {
+    struct probe_box box = {code->x + block * PROBE_CODE_BLOCK, code->y, code->x + (block + 1) * PROBE_CODE_BLOCK,
+                            code->y + PROBE_CODE_BLOCK};
+    return box;
+}
+
+/**
+ * Compares the size code with the one that spells the border's inner size (calibrated). The
+ * code is looked for where the border and the calibration put it, or beside a whole top-left
+ * marker at most PROBE_ANCHOR_TOLERANCE from there. Not placed when there is no such marker,
+ * or none of it, or part of it elsewhere: a picture that slid or is not there.
+ */
+static void probe_compare_code(const struct probe_image *image, const struct probe_border *border,
+                               const struct probe_calibration *calibration, struct probe_code *code) {
+    memset(code, 0, sizeof *code);
+    struct probe_box in = border->inner, found;
+    code->mark.left = in.left + calibration->top_left_x;
+    code->mark.top = in.top + calibration->top_left_y;
+    code->mark.right = code->mark.left + PROBE_MARK_SIZE;
+    code->mark.bottom = code->mark.top + PROBE_MARK_SIZE;
+    if (!probe_find_mark(image, probe_mark_area(PROBE_MARK_TOP_LEFT, in), PROBE_MARK_TOP_LEFT, &found)) return;
+    if (!probe_box_holds(probe_grow(code->mark, PROBE_ANCHOR_TOLERANCE), found)) return;
+    if (found.right - found.left == PROBE_MARK_SIZE && found.bottom - found.top == PROBE_MARK_SIZE) {
+        code->mark_whole = 1;
+        code->mark = found;
+    }
+    code->x = code->mark.left + (PROBE_CODE_X - PROBE_MARK_INSET);
+    code->y = code->mark.top + (PROBE_CODE_Y - PROBE_MARK_INSET);
+    if (code->x < 0 || code->y < 0 || code->x + PROBE_CODE_BLOCKS * PROBE_CODE_BLOCK > image->width ||
+        code->y + PROBE_CODE_BLOCK > image->height) {
+        return;
+    }
+    code->placed = 1;
+    uint8_t bits[PROBE_CODE_BLOCKS];
+    probe_code_bits(in.right - in.left + calibration->extra_width, in.bottom - in.top + calibration->extra_height, bits);
+    for (int i = 0; i < PROBE_CODE_BLOCKS; i++) {
+        struct probe_box block = probe_code_block(code, i);
+        int levels[3] = {0, 0, 0};
+        for (int32_t y = block.top; y < block.bottom; y++) {
+            for (int32_t x = block.left; x < block.right; x++) levels[probe_code_level(probe_pixel(image, x, y))]++;
+        }
+        int all = PROBE_CODE_BLOCK * PROBE_CODE_BLOCK;
+        if (levels[bits[i]] == all) continue;
+        code->wrong |= (uint64_t)1 << i;
+        if (levels[0] == all || levels[1] == all || levels[2] == all) code->replaced |= (uint64_t)1 << i;
+    }
+}
+
+/**
+ * Whether an arrow is drawn in [arrow], the box of one place: the middle of every resize arrow
+ * is its white shaft. Looked for within 1 px, as sending a place rounds it.
+ */
+static int probe_arrow_drawn(const struct probe_image *image, struct probe_box arrow) {
+    int32_t middle_x = arrow.left + (arrow.right - arrow.left) / 2, middle_y = arrow.top + (arrow.bottom - arrow.top) / 2;
+    for (int32_t y = middle_y - 1; y <= middle_y + 1; y++) {
+        for (int32_t x = middle_x - 1; x <= middle_x + 1; x++) {
+            if (x < 0 || y < 0 || x >= image->width || y >= image->height) continue;
+            if (probe_code_level(probe_pixel(image, x, y)) == 1) return 1;
+        }
+    }
+    return 0;
+}
+
+/**
+ * Whether the arrow in [arrow], the box of one place, is all that is wrong with [code]: it is
+ * drawn there, and every wrong block, and the marker unless it is whole, lies in that box, so
+ * everything outside it reads exactly right. An arrow also leaves its outline, its slant or
+ * some of the block under it, so a block that is one other colour from edge to edge was drawn
+ * that way, and no arrow explains it: a code of another size stays a fault where a pointer was
+ * merely near.
+ */
+static int probe_arrow_explains(const struct probe_image *image, const struct probe_code *code, struct probe_box arrow) {
+    if (!code->placed || code->replaced != 0 || (code->wrong == 0 && code->mark_whole)) return 0;
+    if (!code->mark_whole && !probe_box_holds(arrow, code->mark)) return 0;
+    for (int i = 0; i < PROBE_CODE_BLOCKS; i++) {
+        if ((code->wrong >> i & 1) != 0 && !probe_box_holds(arrow, probe_code_block(code, i))) return 0;
+    }
+    return probe_arrow_drawn(image, arrow);
+}
+
 enum { PROBE_EDGE_LEFT, PROBE_EDGE_TOP, PROBE_EDGE_RIGHT, PROBE_EDGE_BOTTOM, PROBE_EDGE_INSIDE, PROBE_EDGES };
 static const char *const probe_edge_names[PROBE_EDGES] = {"left", "top", "right", "bottom", "inside"};
 
@@ -576,8 +690,9 @@ struct probe_see {
     int32_t total;  // backdrop pixels among those read
     int other_size;  // the size code read is not the border's inner size (with calibration)
     int unreadable;  // the size code did not read
-    int covered;  // the size code was not read: the pointer was over it
+    int covered;  // the code is right but for an arrow: which of the places explains it, from 1
     int32_t picture_width, picture_height;  // what it read
+    struct probe_code code;  // block by block, when it does not read as the border's inner size
 };
 
 static void probe_see_take(struct probe_see *see, int32_t run, int edge) {
@@ -594,10 +709,16 @@ static void probe_see_take(struct probe_see *see, int32_t run, int edge) {
  * an edge; backdrop that touches none is counted at "inside". Then the size the picture
  * spells must be the border's inner size (calibrated); a frame whose code does not read is
  * counted apart.
+ *
+ * [arrows] are the boxes of the [arrow_count] places the pointer was last sent to, newest
+ * first (probe_arrow_box): a capture can carry the arrow at any of them, whatever the system
+ * says of the pointer at that moment. A code that is not the right one is covered, not
+ * faulty, when the arrow at one of them, taken alone, explains all of it
+ * (probe_arrow_explains).
  */
 static void probe_judge_see(const struct probe_image *image, const struct probe_border *border,
-                            const struct probe_calibration *calibration, struct probe_box pointer,
-                            struct probe_see *see) {
+                            const struct probe_calibration *calibration, const struct probe_box *arrows,
+                            int arrow_count, struct probe_see *see) {
     memset(see, 0, sizeof *see);
     see->edge = PROBE_EDGE_INSIDE;
     struct probe_box in = border->inner;
@@ -658,30 +779,23 @@ static void probe_judge_see(const struct probe_image *image, const struct probe_
             see->edge = PROBE_EDGE_INSIDE;
         }
     }
-    // The size code is not read where the pointer covers the top-left marker or the code, in
-    // their place or where the marker was found ([pointer], as for the anchor).
-    struct probe_box top_left = {0, 0, 0, 0};
-    int found = probe_find_mark(image, probe_mark_area(PROBE_MARK_TOP_LEFT, in), PROBE_MARK_TOP_LEFT, &top_left);
-    struct probe_box home = {in.left + PROBE_MARK_INSET, in.top + PROBE_MARK_INSET,
-                             in.left + PROBE_CODE_X + PROBE_CODE_BLOCKS * PROBE_CODE_BLOCK,
-                             in.top + PROBE_CODE_Y + PROBE_CODE_BLOCK};
-    struct probe_box code = {top_left.left, top_left.top,
-                             top_left.left + (PROBE_CODE_X - PROBE_MARK_INSET) + PROBE_CODE_BLOCKS * PROBE_CODE_BLOCK,
-                             top_left.top + (PROBE_CODE_Y - PROBE_MARK_INSET) + PROBE_CODE_BLOCK};
-    if (probe_boxes_meet(pointer, probe_grow(home, 8)) || (found && probe_boxes_meet(pointer, probe_grow(code, 8)))) {
-        see->covered = 1;
+    struct probe_box top_left;
+    int read = probe_find_mark(image, probe_mark_area(PROBE_MARK_TOP_LEFT, in), PROBE_MARK_TOP_LEFT, &top_left) &&
+               probe_read_size(image, top_left, &see->picture_width, &see->picture_height);
+    if (read && see->picture_width == in.right - in.left + calibration->extra_width &&
+        see->picture_height == in.bottom - in.top + calibration->extra_height) {
         return;
     }
-    if (!found || !probe_read_size(image, top_left, &see->picture_width, &see->picture_height)) {
-        see->unreadable = 1;
-        see->faulty = 1;
-        return;
+    probe_compare_code(image, border, calibration, &see->code);
+    for (int i = 0; i < arrow_count; i++) {
+        if (probe_arrow_explains(image, &see->code, arrows[i])) {
+            see->covered = i + 1;
+            return;
+        }
     }
-    if (see->picture_width != in.right - in.left + calibration->extra_width ||
-        see->picture_height != in.bottom - in.top + calibration->extra_height) {
-        see->other_size = 1;
-        see->faulty = 1;
-    }
+    see->unreadable = !read;
+    see->other_size = read;
+    see->faulty = 1;
 }
 
 /** A fixed-seed generator for the drags' pace and steps, so runs are comparable (xorshift32). */

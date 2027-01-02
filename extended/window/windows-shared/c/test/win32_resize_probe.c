@@ -425,27 +425,25 @@ static int see_faulty, see_strips, see_other_size, see_unreadable, see_max_px, s
 static LONG desk_left, desk_top;  // the captured output's place on the virtual screen
 // Where DXGI last said the pointer's shape is drawn (its top left, on the output), and
 // whether it is shown: a capture without a hardware cursor may carry it in the frame, over a
-// marker at the edge being dragged. Frames where it covers a marker or the size code leave
-// those out (win32_probe_judge.h) and count them here.
+// marker at the edge being dragged. Frames where it covers a marker leave that marker out
+// (win32_probe_judge.h) and count it here.
 static int judge_pointer_shown;
 static LONG judge_pointer_x, judge_pointer_y;
 // The places DXGI gave before that one. A composed frame can carry the pointer where it was a
-// move or two ago, 40 to 120 px away at this pace: run 44920692034 read a size code as
-// unreadable with the pointer's arrow drawn over it and DXGI's latest place elsewhere. So what
-// counts as under the pointer is the box around its last JUDGE_POINTER_TRAIL places.
+// move or two ago, 40 to 120 px away at this pace. So for the markers, what counts as under the
+// pointer is the box around its last JUDGE_POINTER_TRAIL places.
 #define JUDGE_POINTER_TRAIL 4
 static LONG judge_pointer_trail_x[JUDGE_POINTER_TRAIL], judge_pointer_trail_y[JUDGE_POINTER_TRAIL];
 static int judge_pointer_trail_count;
-// And a frame can carry the pointer further on than DXGI says: the arrow on the size code's
-// first block, with every place DXGI gave still at the press (compose-multiplatform-core-extended
-// #460). The places the driver last sent it to, on the virtual screen, x in the high half and y
-// in the low one, so the capture thread reads each whole.
-static volatile LONG judge_pointer_sent[JUDGE_POINTER_TRAIL];
+// The size code does not go by DXGI: a frame can carry the arrow on the code while DXGI calls
+// the pointer not shown, at a place sent five moves before the newest (run 53273274810,
+// compose-multiplatform-core-extended #460). It goes by the places the driver last sent the
+// pointer to, each on its own: on the virtual screen, x in the high half and y in the low one,
+// so the capture thread reads each whole.
+#define JUDGE_POINTER_SENT 32
+static volatile LONG judge_pointer_sent[JUDGE_POINTER_SENT];
 static volatile LONG judge_pointer_sent_count;
-// More of the sent places, only to print them when a code does not read: they tell whether the
-// arrow in the saved picture stands at a place sent before the ones the judge looks at.
-#define JUDGE_POINTER_LOG 32
-static volatile LONG judge_pointer_log[JUDGE_POINTER_LOG];
+static int judge_cursor_width = 32, judge_cursor_height = 32;  // at the window's scale (main)
 static int judge_covered_marks, judge_covered_codes;
 
 static void judge_line(const char *format, ...) {
@@ -462,13 +460,35 @@ static void judge_line(const char *format, ...) {
     va_end(arguments);
 }
 
+/** The place the driver sent the pointer to, [back] places before the newest, on the area read. */
+static POINT judge_sent_place(LONG count, LONG back, LONG area_left, LONG area_top) {
+    LONG place = judge_pointer_sent[(count - 1 - back) % JUDGE_POINTER_SENT];
+    POINT point = {(LONG)(int16_t)(place >> 16) - area_left, (LONG)(int16_t)(place & 0xFFFF) - area_top};
+    return point;
+}
+
+/** Writes which blocks of the size code are wrong, from 0, or why they were not compared. */
+static void judge_wrong_blocks(const struct probe_code *code, char *out, size_t size) {
+    if (!code->placed) {
+        snprintf(out, size, "the top-left marker is not in its place");
+        return;
+    }
+    size_t used = (size_t)snprintf(out, size, "marker %s, blocks wrong", code->mark_whole ? "whole" : "cut");
+    for (int i = 0; i < PROBE_CODE_BLOCKS; i++) {
+        if ((code->wrong >> i & 1) == 0) continue;
+        used += (size_t)snprintf(out + used, size - used, " %d%s", i, (code->replaced >> i & 1) != 0 ? " (whole)" : "");
+    }
+    if (code->wrong == 0) snprintf(out + used, size - used, " none");
+}
+
 /**
  * Prints, for a frame whose size code does not read, what the judge knew of the pointer: whether
  * DXGI calls it shown, the places DXGI gave (its shape's top left) and the places the driver
- * sent (its hot spot), newest first. All are on the area read, as in the saved picture.
+ * sent (its hot spot), newest first, of which none explains the code; and which blocks are
+ * wrong. All are on the area read, as in the saved picture.
  */
-static void judge_print_pointer(LONG area_left, LONG area_top, int frame) {
-    char given[256], sent[1024];
+static void judge_print_pointer(const struct probe_code *code, LONG area_left, LONG area_top, LONG count, int frame) {
+    char given[256], sent[1024], blocks[512];
     int used = snprintf(given, sizeof given, "%ld,%ld", desk_left + judge_pointer_x - area_left,
                         desk_top + judge_pointer_y - area_top);
     for (int past = 0; past < judge_pointer_trail_count; past++) {
@@ -476,16 +496,15 @@ static void judge_print_pointer(LONG area_left, LONG area_top, int frame) {
                          desk_left + judge_pointer_trail_x[past] - area_left,
                          desk_top + judge_pointer_trail_y[past] - area_top);
     }
-    LONG count = judge_pointer_sent_count;
     sent[0] = 0;
     used = 0;
-    for (LONG i = 1; i <= JUDGE_POINTER_LOG && i <= count; i++) {
-        LONG place = judge_pointer_log[(count - i) % JUDGE_POINTER_LOG];
-        used += snprintf(sent + used, sizeof sent - (size_t)used, " %ld,%ld", (LONG)(int16_t)(place >> 16) - area_left,
-                         (LONG)(int16_t)(place & 0xFFFF) - area_top);
+    for (LONG i = 0; i < JUDGE_POINTER_SENT && i < count; i++) {
+        POINT place = judge_sent_place(count, i, area_left, area_top);
+        used += snprintf(sent + used, sizeof sent - (size_t)used, " %ld,%ld", place.x, place.y);
     }
-    judge_line("probe: POINTER frame %d: %s; DXGI places %s; %ld sent, newest first%s\n", frame,
-               judge_pointer_shown ? "shown" : "not shown", given, count, sent);
+    judge_wrong_blocks(code, blocks, sizeof blocks);
+    judge_line("probe: POINTER frame %d: %s; DXGI places %s; %ld sent, newest first%s; %s\n", frame,
+               judge_pointer_shown ? "shown" : "not shown", given, count, sent, blocks);
 }
 
 /** Calibrates on an image of the window at rest (the driver asked); one when it took. */
@@ -576,22 +595,27 @@ static void judge_frame_on(const struct probe_image *image, LONG area_left, LONG
     struct probe_anchor anchor;
     struct probe_see see;
     probe_judge_anchor(image, &border, &judge_calibration, pointer, &anchor);
-    probe_judge_see(image, &border, &judge_calibration, pointer, &see);
-    if (see.unreadable && judge_pointer_shown) {
-        // Only for a code that does not read, and only for the code: the markers and the
-        // see-through strips are judged as they were. Sent places are the arrow's middle.
-        struct probe_box sent = pointer;
-        LONG count = judge_pointer_sent_count;
-        for (LONG i = 0; i < JUDGE_POINTER_TRAIL && i < count; i++) {
-            LONG place = judge_pointer_sent[i];
-            probe_cover_pointer(&sent, (int32_t)((int16_t)(place >> 16) - area_left) - 48,
-                                (int32_t)((int16_t)(place & 0xFFFF) - area_top) - 48);
-        }
-        probe_judge_see(image, &border, &judge_calibration, sent, &see);
+    // The arrow's box at each place sent, newest first, for the size code.
+    struct probe_box arrows[JUDGE_POINTER_SENT];
+    LONG sent_count = judge_pointer_sent_count;
+    int arrow_count = 0;
+    while (arrow_count < JUDGE_POINTER_SENT && arrow_count < sent_count) {
+        POINT place = judge_sent_place(sent_count, arrow_count, area_left, area_top);
+        arrows[arrow_count++] = probe_arrow_box(place.x, place.y, judge_cursor_width, judge_cursor_height);
     }
+    probe_judge_see(image, &border, &judge_calibration, arrows, arrow_count, &see);
     judge_covered_marks += anchor.covered;
-    judge_covered_codes += see.covered;
     const char *name = probe_phase_names[judged_phase];
+    if (see.covered) {
+        judge_covered_codes++;
+        char blocks[512];
+        judge_wrong_blocks(&see.code, blocks, sizeof blocks);
+        struct probe_box arrow = arrows[see.covered - 1];
+        judge_line("probe: COVERED frame %d at %.1f ms phase %s: the size code is right but for an arrow, in the "
+                   "box of the place %d,%d (number %d of %ld sent, newest first; DXGI says %s); %s\n",
+                   frame, present_ms, name, (int)(arrow.left + arrow.right) / 2, (int)(arrow.top + arrow.bottom) / 2,
+                   see.covered, sent_count, judge_pointer_shown ? "shown" : "not shown", blocks);
+    }
     int32_t inner_width = border.inner.right - border.inner.left;
     int32_t inner_height = border.inner.bottom - border.inner.top;
     if (anchor.faulty) {
@@ -634,7 +658,7 @@ static void judge_frame_on(const struct probe_image *image, LONG area_left, LONG
             judge_line("probe: OTHER-SIZE frame %d at %.1f ms phase %s: the size code does not read (inside the "
                        "border %dx%d)\n",
                        frame, present_ms, name, (int)inner_width, (int)inner_height);
-            judge_print_pointer(area_left, area_top, frame);
+            judge_print_pointer(&see.code, area_left, area_top, sent_count, frame);
         }
     }
     if ((anchor.faulty || see.faulty) && capture_save_dir != NULL && capture_saved < 16) {
@@ -923,8 +947,7 @@ static int drag_lags[4096];
 static void send_mouse(DWORD flags, int x, int y) {
     LONG sent = judge_pointer_sent_count;
     LONG place = (LONG)(((ULONG)(uint16_t)x << 16) | (uint16_t)y);
-    InterlockedExchange(&judge_pointer_sent[sent % JUDGE_POINTER_TRAIL], place);
-    InterlockedExchange(&judge_pointer_log[sent % JUDGE_POINTER_LOG], place);
+    InterlockedExchange(&judge_pointer_sent[sent % JUDGE_POINTER_SENT], place);
     InterlockedExchange(&judge_pointer_sent_count, sent + 1);
     INPUT input;
     memset(&input, 0, sizeof input);
@@ -1565,6 +1588,11 @@ int main(int argc, char **argv) {
     probe_work = monitor.rcWork;
     if (judge_mode) {
         judge_area = probe_work;
+        UINT dpi = GetDpiForWindow(window);
+        int cursor_width = GetSystemMetricsForDpi(SM_CXCURSOR, dpi), cursor_height = GetSystemMetricsForDpi(SM_CYCURSOR, dpi);
+        if (cursor_width > 0) judge_cursor_width = cursor_width;
+        if (cursor_height > 0) judge_cursor_height = cursor_height;
+        fprintf(stderr, "probe: cursors are %dx%d px at dpi %u\n", judge_cursor_width, judge_cursor_height, dpi);
         judge_setup(window);
         if (!judge_available) fprintf(stderr, "probe: judges not available on this build (%s)\n", judge_unavailable);
     }

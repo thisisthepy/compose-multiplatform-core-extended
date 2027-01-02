@@ -2235,38 +2235,26 @@ static void probe_judge_arithmetic(void) {
     // A frame in its place: nothing.
     CHECK(probe_find_border(&desk, 4, &border));
     probe_judge_anchor(&desk, &border, &calibration, nowhere, &anchor);
-    probe_judge_see(&desk, &border, &calibration, nowhere, &see);
+    probe_judge_see(&desk, &border, &calibration, NULL, 0, &see);
     CHECK(!anchor.faulty && anchor.shift == 0 && anchor.missing == 0 && anchor.cut == 0);
     CHECK(!see.faulty && see.total == 0 && see.picture_width == 300 && see.picture_height == 200);
-    // The pointer drawn over the top-right marker and over the size code: faulty unless the
-    // judges are told where it is, and then not judged there.
+    // The pointer drawn over the top-right marker: faulty unless the judge is told where it
+    // is, and then not judged there.
     for (int32_t y = 50 + 10; y < 50 + 42; y++) {
         for (int32_t x = 360 - 34; x < 360 - 2; x++) probe_desk[y * PROBE_DESK_WIDTH + x] = 0xFFFFFFFFu;
     }
-    for (int32_t y = 50 + 30; y < 50 + 62; y++) {
-        for (int32_t x = 60 + 70; x < 60 + 102; x++) probe_desk[y * PROBE_DESK_WIDTH + x] = 0xFF000000u;
-    }
     CHECK(probe_find_border(&desk, 4, &border));
     probe_judge_anchor(&desk, &border, &calibration, nowhere, &anchor);
-    probe_judge_see(&desk, &border, &calibration, nowhere, &see);
-    CHECK(anchor.faulty && see.faulty && see.unreadable);
+    CHECK(anchor.faulty);
     struct probe_box pointer = {360 - 34, 50 + 10, 360 - 2, 50 + 42};
     probe_judge_anchor(&desk, &border, &calibration, pointer, &anchor);
     CHECK(!anchor.faulty && anchor.covered == 1);
-    struct probe_box pointer_on_code = {60 + 70, 50 + 30, 60 + 102, 50 + 62};
-    probe_judge_see(&desk, &border, &calibration, pointer_on_code, &see);
-    CHECK(!see.faulty && see.covered);
-    // Several places of the pointer make one box over all of them, and one far from the code
-    // leaves an unreadable code a fault.
+    // Several places of the pointer make one box over all of them, for the markers.
     struct probe_box places = {0, 0, 0, 0};
     probe_cover_pointer(&places, 400, 300);
     CHECK(probe_box_is(places, 400, 300, 512, 412));
-    probe_judge_see(&desk, &border, &calibration, places, &see);
-    CHECK(see.faulty && see.unreadable && !see.covered);
     probe_cover_pointer(&places, 60 + 70, 50 + 30);
     CHECK(probe_box_is(places, 130, 80, 512, 412));
-    probe_judge_see(&desk, &border, &calibration, places, &see);
-    CHECK(!see.faulty && !see.unreadable && see.covered);
     // One pixel off: within the tolerance.
     desk = probe_desk_draw(inner, 1, 300, 200, 1, 0);
     CHECK(probe_find_border(&desk, 4, &border));
@@ -2280,7 +2268,7 @@ static void probe_judge_arithmetic(void) {
     desk = probe_desk_draw(shrunk, 1, 280, 200, -20, 0);
     CHECK(probe_find_border(&desk, 4, &border) && probe_box_is(border.inner, 80, 50, 360, 250));
     probe_judge_anchor(&desk, &border, &calibration, nowhere, &anchor);
-    probe_judge_see(&desk, &border, &calibration, nowhere, &see);
+    probe_judge_see(&desk, &border, &calibration, NULL, 0, &see);
     CHECK(anchor.faulty && anchor.shift == 20 && anchor.missing == 0);
     CHECK(see.faulty && see.px == 20 && see.edge == PROBE_EDGE_RIGHT && see.unreadable);
 
@@ -2290,7 +2278,7 @@ static void probe_judge_arithmetic(void) {
     desk = probe_desk_draw(grown, 1, 300, 200, 0, 0);
     CHECK(probe_find_border(&desk, 4, &border));
     probe_judge_anchor(&desk, &border, &calibration, nowhere, &anchor);
-    probe_judge_see(&desk, &border, &calibration, nowhere, &see);
+    probe_judge_see(&desk, &border, &calibration, NULL, 0, &see);
     CHECK(anchor.faulty && anchor.shift == 20 && anchor.worst == PROBE_MARK_TOP_RIGHT);
     CHECK(see.faulty && see.px == 20 && see.edge == PROBE_EDGE_RIGHT && !see.unreadable && see.other_size);
     CHECK(see.picture_width == 300 && see.picture_height == 200);
@@ -2301,7 +2289,7 @@ static void probe_judge_arithmetic(void) {
     desk = probe_desk_draw(taller, 1, 300, 200, 0, 0);
     CHECK(probe_find_border(&desk, 4, &border));
     probe_judge_anchor(&desk, &border, &calibration, nowhere, &anchor);
-    probe_judge_see(&desk, &border, &calibration, nowhere, &see);
+    probe_judge_see(&desk, &border, &calibration, NULL, 0, &see);
     CHECK(anchor.faulty && anchor.shift == 20 && anchor.worst == PROBE_MARK_BOTTOM_LEFT);
     CHECK(see.faulty && see.px == 20 && see.edge == PROBE_EDGE_BOTTOM && see.other_size);
 
@@ -2318,7 +2306,7 @@ static void probe_judge_arithmetic(void) {
     desk = probe_desk_draw(wide, 1, 360, 200, 0, 0);
     CHECK(probe_find_border(&desk, 4, &border));
     probe_judge_anchor(&desk, &border, &calibration, nowhere, &anchor);
-    probe_judge_see(&desk, &border, &calibration, nowhere, &see);
+    probe_judge_see(&desk, &border, &calibration, NULL, 0, &see);
     CHECK(!anchor.faulty && !see.faulty && see.picture_width == 360);
 
     // The drags' pointer paths: steps of 40 to 120 px, through each target in turn, back where
@@ -2350,6 +2338,146 @@ static void probe_judge_arithmetic(void) {
         if (pause == 4 || pause == 8) ends++;
     }
     CHECK(ends > 0);
+}
+
+/** Draws the diagonal resize arrow of a captured frame with its middle at [x], [y]: 17 x 17 px. */
+static void probe_desk_arrow(int32_t x, int32_t y) {
+    static const char *const rows[17] = {
+        "+++++++          ", "+WWWW++          ", "+WWW+++          ", "+WWW++           ", "+W++W++          ",
+        "+++++W++         ", "+++ ++W++        ", "     ++W++       ", "      ++W++      ", "       ++W++     ",
+        "        ++W++ +++", "         ++W+++++", "          ++W++W+", "           ++WWW+", "          +++WWW+",
+        "          ++WWWW+", "          +++++++",
+    };
+    for (int32_t row = 0; row < 17; row++) {
+        for (int32_t column = 0; column < 17; column++) {
+            if (rows[row][column] == ' ') continue;
+            probe_desk[(y - 8 + row) * PROBE_DESK_WIDTH + x - 8 + column] =
+                rows[row][column] == 'W' ? 0xFFFFFFFFu : 0xFF808080u;
+        }
+    }
+}
+
+/** Paints block [block] of the size code of a picture at [inner] in [color]. */
+static void probe_desk_block(struct probe_box inner, int block, uint32_t color) {
+    struct probe_box box = {inner.left + PROBE_CODE_X + block * PROBE_CODE_BLOCK, inner.top + PROBE_CODE_Y,
+                            inner.left + PROBE_CODE_X + (block + 1) * PROBE_CODE_BLOCK,
+                            inner.top + PROBE_CODE_Y + PROBE_CODE_BLOCK};
+    probe_fill_box((uint8_t *)probe_desk, PROBE_DESK_WIDTH * 4, box, color);
+}
+
+/** Judges [desk] with the pointer sent to [count] places (x, y pairs, newest first). */
+static struct probe_see probe_see_sent(const struct probe_image *desk, const struct probe_calibration *calibration,
+                                       const int32_t (*sent)[2], int count) {
+    struct probe_border border;
+    struct probe_box arrows[8];
+    struct probe_see see;
+    CHECK(probe_find_border(desk, 4, &border));
+    for (int i = 0; i < count; i++) arrows[i] = probe_arrow_box(sent[i][0], sent[i][1], 32, 32);
+    probe_judge_see(desk, &border, calibration, arrows, count, &see);
+    return see;
+}
+
+/**
+ * The size code with the pointer's arrow drawn into the frame. The judge is not told whether
+ * the system calls the pointer shown, because a frame can carry the arrow when it says not:
+ * only the places the pointer was sent to count, each alone, and only when the arrow there is
+ * all that is wrong with the code.
+ */
+static void probe_judge_arrow_on_the_code(void) {
+    struct probe_box inner = {60, 50, 360, 250};
+    struct probe_calibration calibration;
+    struct probe_see see;
+    struct probe_image desk = probe_desk_draw(inner, 1, 300, 200, 0, 0);
+    CHECK(probe_calibrate(&desk, 300, 200, &calibration) && calibration.top_left_x == 16 && calibration.top_left_y == 16);
+    CHECK(probe_box_is(probe_arrow_box(100, 99, 32, 32), 84, 83, 116, 115));
+    CHECK(probe_box_is(probe_arrow_box(100, 99, 64, 64), 68, 67, 132, 131));
+
+    // The code is at 92,90 to 228,94. The arrow on its first blocks, at the sixth newest place
+    // sent, as in the frame this was found in: covered, by that place.
+    static const int32_t sent[7][2] = {{20, 20}, {300, 200}, {350, 240}, {400, 300}, {330, 270}, {101, 99}, {40, 120}};
+    probe_desk_arrow(101, 99);
+    see = probe_see_sent(&desk, &calibration, sent, 7);
+    CHECK(!see.faulty && !see.unreadable && !see.other_size && see.covered == 6);
+    CHECK(see.code.placed && see.code.mark_whole && see.code.wrong == 3 && see.code.replaced == 0);
+    // The other places alone do not explain it, nor does no place at all.
+    see = probe_see_sent(&desk, &calibration, sent, 5);
+    CHECK(see.faulty && see.unreadable && !see.covered);
+    see = probe_see_sent(&desk, &calibration, NULL, 0);
+    CHECK(see.faulty && see.unreadable && !see.covered);
+    // Near, but not over every wrong block: the pointer sent 18 px to the left of the one drawn.
+    static const int32_t beside[1][2] = {{101 - 18, 99}};
+    see = probe_see_sent(&desk, &calibration, beside, 1);
+    CHECK(see.faulty && see.unreadable && !see.covered);
+
+    // The same arrow, and a block far from it wrong (white for black, or neither): faulty.
+    probe_desk_block(inner, 20, PROBE_CODE_ONE);
+    see = probe_see_sent(&desk, &calibration, sent, 7);
+    CHECK(see.faulty && !see.covered && (see.code.wrong >> 20 & 1) == 1);
+    probe_desk_block(inner, 20, PROBE_GREY);
+    see = probe_see_sent(&desk, &calibration, sent, 7);
+    CHECK(see.faulty && see.unreadable && !see.covered);
+
+    // Two arrows, each at a place sent: no one place explains both, so the frame is faulty.
+    desk = probe_desk_draw(inner, 1, 300, 200, 0, 0);
+    probe_desk_arrow(101, 99);
+    probe_desk_arrow(200, 99);
+    static const int32_t two[2][2] = {{101, 99}, {200, 99}};
+    see = probe_see_sent(&desk, &calibration, two, 2);
+    CHECK(see.faulty && !see.covered);
+
+    // A wrong block with no arrow drawn on it, and a place sent right over it: one block drawn
+    // in the other colour, or not drawn, is not what an arrow leaves.
+    desk = probe_desk_draw(inner, 1, 300, 200, 0, 0);
+    probe_desk_block(inner, 0, PROBE_GREY);
+    static const int32_t over[1][2] = {{96, 96}};
+    see = probe_see_sent(&desk, &calibration, over, 1);
+    CHECK(see.faulty && see.unreadable && !see.covered && see.code.replaced == 1);
+    // Nor is half a block, with a place sent right over it but no arrow there.
+    desk = probe_desk_draw(inner, 1, 300, 200, 0, 0);
+    struct probe_box half = {92, 92, 96, 94};
+    probe_fill_box((uint8_t *)probe_desk, PROBE_DESK_WIDTH * 4, half, PROBE_GREY);
+    static const int32_t under[1][2] = {{94, 100}};
+    see = probe_see_sent(&desk, &calibration, under, 1);
+    CHECK(see.faulty && see.unreadable && !see.covered && see.code.wrong == 1 && see.code.replaced == 0);
+
+    // A picture 20 px wider than the window, with the arrow on its first blocks: the width's
+    // blocks are wrong beyond the arrow.
+    struct probe_box smaller = {60, 50, 340, 250};
+    desk = probe_desk_draw(smaller, 1, 300, 200, 0, 0);
+    probe_desk_arrow(101, 99);
+    see = probe_see_sent(&desk, &calibration, sent, 7);
+    CHECK(see.faulty && see.unreadable && !see.covered);
+    // And 1 px wider, which the last block of the width says, with the pointer sent near that
+    // block but its arrow below it.
+    struct probe_box narrower = {60, 50, 359, 250};
+    desk = probe_desk_draw(narrower, 1, 300, 200, 0, 0);
+    probe_desk_arrow(164, 104);
+    static const int32_t below[1][2] = {{164, 104}};
+    see = probe_see_sent(&desk, &calibration, below, 1);
+    CHECK(see.faulty && see.other_size && !see.covered);
+
+    // An arrow wide enough to cut the top-left marker, by which the code is found, leaves the
+    // code itself right.
+    desk = probe_desk_draw(inner, 1, 300, 200, 0, 0);
+    struct probe_box cut = {80, 64, 100, 80};
+    probe_fill_box((uint8_t *)probe_desk, PROBE_DESK_WIDTH * 4, cut, 0xFFFFFFFFu);
+    static const int32_t on_mark[1][2] = {{90, 72}};
+    see = probe_see_sent(&desk, &calibration, on_mark, 1);
+    CHECK(!see.faulty && see.covered == 1 && !see.code.mark_whole && see.code.wrong == 0);
+    see = probe_see_sent(&desk, &calibration, NULL, 0);
+    CHECK(see.faulty && see.unreadable);
+
+    // A picture that slid with its marker cut by the edge is not explained by an arrow there.
+    struct probe_box shrunk = {80, 50, 360, 250};
+    desk = probe_desk_draw(shrunk, 1, 280, 200, -20, 0);
+    static const int32_t on_edge[1][2] = {{92, 72}};
+    see = probe_see_sent(&desk, &calibration, on_edge, 1);
+    CHECK(see.faulty && see.unreadable && !see.covered && !see.code.placed);
+
+    // A frame that reads right is judged as such wherever the pointer was sent.
+    desk = probe_desk_draw(inner, 1, 300, 200, 0, 0);
+    see = probe_see_sent(&desk, &calibration, sent, 7);
+    CHECK(!see.faulty && !see.covered && see.picture_width == 300 && see.picture_height == 200);
 }
 // probe judge checks end
 
@@ -2982,6 +3110,7 @@ int main(int argc, char **argv) {
     route_tests();
     resize_predraw_decisions();
     probe_judge_arithmetic();
+    probe_judge_arrow_on_the_code();
     function_keys_reach_the_scene();
     pointer_buttons();
     first_window_placement();
