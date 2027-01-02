@@ -352,9 +352,9 @@ struct DxcWin {
     // The Direct3D 11 device the surface is written with. Native (comp_native): a device of its
     // own on the same adapter, made with D3D11CreateDevice; the GPU frame reaches it through the
     // draw texture shared from Direct3D 12 and a shared fence (comp_fence12, comp_fence11).
-    // Otherwise (where sharing could not be set up) the D3D11On12
-    // device the window already has, whose every write to a surface DWM reads has to drain the
-    // Direct3D 12 queue behind it first.
+    // Otherwise (where sharing could not be set up) a D3D11On12 device (d3d11, d3d11_context,
+    // on12, which are NULL with a native one), whose every write to a surface DWM reads has to
+    // drain the Direct3D 12 queue behind it first.
     int comp_native;
     int comp_surfaces;
     ID3D11Device *comp_device;
@@ -6246,14 +6246,19 @@ static void dxc_release_buffers(void) {
     }
 }
 
+/** Whether there is a texture to draw into, and, on the D3D11On12 route, its wrapper to copy it by. */
+static int dxc_draw_texture_ready(void) {
+    return dxc_buffers[0] != NULL && (dxc_comp_native || dxc_wrapped != NULL);
+}
+
 /**
- * Makes sure the texture Skia draws into holds width x height, wrapped for Direct3D 11.
+ * Makes sure the texture Skia draws into holds width x height: shared with the native
+ * Direct3D 11 device, or wrapped for D3D11On12 where there is none.
  * Grows it only when it is too small, and then to at least the monitor the window is on,
  * rounded up to 256, so a drag grows it once at most.
  */
 static int32_t dxc_acquire_buffers(int32_t width, int32_t height) {
-    if (dxc_buffers[0] != NULL && dxc_wrapped != NULL && width <= dxc_texture_width &&
-        height <= dxc_texture_height) {
+    if (dxc_draw_texture_ready() && width <= dxc_texture_width && height <= dxc_texture_height) {
         return 0;
     }
     dxc_release_texture();
@@ -6290,17 +6295,19 @@ static int32_t dxc_acquire_buffers(int32_t width, int32_t height) {
         dxc_buffers[0] = NULL;
         return 1;
     }
-    // In and out in the present state, which is where dxc_native_frame_end leaves the
-    // texture after Skia, and where Skia is told to find it.
-    D3D11_RESOURCE_FLAGS flags;
-    memset(&flags, 0, sizeof flags);
-    flags.BindFlags = D3D11_BIND_RENDER_TARGET;
-    if (FAILED(ID3D11On12Device_CreateWrappedResource(
-            dxc_on12, (IUnknown *)dxc_buffers[0], &flags, D3D12_RESOURCE_STATE_PRESENT,
-            D3D12_RESOURCE_STATE_PRESENT, &IID_ID3D11Resource, (void **)&dxc_wrapped))) {
-        dxc_wrapped = NULL;
-        dxc_release_texture();
-        return 1;
+    if (!dxc_comp_native) {
+        // In and out in the present state, which is where dxc_native_frame_end leaves the
+        // texture after Skia, and where Skia is told to find it.
+        D3D11_RESOURCE_FLAGS flags;
+        memset(&flags, 0, sizeof flags);
+        flags.BindFlags = D3D11_BIND_RENDER_TARGET;
+        if (FAILED(ID3D11On12Device_CreateWrappedResource(
+                dxc_on12, (IUnknown *)dxc_buffers[0], &flags, D3D12_RESOURCE_STATE_PRESENT,
+                D3D12_RESOURCE_STATE_PRESENT, &IID_ID3D11Resource, (void **)&dxc_wrapped))) {
+            dxc_wrapped = NULL;
+            dxc_release_texture();
+            return 1;
+        }
     }
     dxc_texture_width = width;
     dxc_texture_height = height;
@@ -6674,28 +6681,40 @@ static int32_t dxc_open_window(
     }
     dxc_memory_point("with the device and its queue", adapter);
 
-    // Direct3D 11 on the renderer's Direct3D 12 device and queue, for the swapchain.
-    // Looked up at run time so the build links nothing new.
+    // The one Direct3D 11 device of the window, which the composition surfaces are written
+    // with: a native one, or D3D11On12 on the Direct3D 12 device and queue where the native
+    // one cannot be made (see DxcWin.comp_native). Never both: each costs the process tens
+    // of megabytes before anything is drawn.
     ID3D11Device *d3d11 = NULL;
     ID3D11DeviceContext *d3d11_context = NULL;
     ID3D11On12Device *on12 = NULL;
-    HMODULE d3d11_library = LoadLibraryW(L"d3d11.dll");
-    PFN_D3D11ON12_CREATE_DEVICE create_on12 = d3d11_library == NULL ? NULL
-        : (PFN_D3D11ON12_CREATE_DEVICE)(void *)GetProcAddress(d3d11_library, "D3D11On12CreateDevice");
-    IUnknown *queues[1] = {(IUnknown *)queue};
-    if (create_on12 == NULL ||
-        FAILED(create_on12((IUnknown *)device, 0, NULL, 0, queues, 1, 0, &d3d11,
-                           &d3d11_context, NULL)) ||
-        FAILED(ID3D11Device_QueryInterface(d3d11, &dxc_iid_on12_device, (void **)&on12))) {
-        if (d3d11_context != NULL) ID3D11DeviceContext_Release(d3d11_context);
-        if (d3d11 != NULL) ID3D11Device_Release(d3d11);
-        ID3D12CommandQueue_Release(queue);
-        ID3D12Device_Release(device);
-        IDXGIAdapter1_Release(adapter);
-        IDXGIFactory4_Release(factory);
-        DestroyWindow(window);
-        return 7;
+    dxc_comp_native = dxc_comp_make_native(adapter, device);
+    if (!dxc_comp_native) {
+        // Looked up at run time so the build links nothing new.
+        HMODULE d3d11_library = LoadLibraryW(L"d3d11.dll");
+        PFN_D3D11ON12_CREATE_DEVICE create_on12 = d3d11_library == NULL ? NULL
+            : (PFN_D3D11ON12_CREATE_DEVICE)(void *)GetProcAddress(d3d11_library, "D3D11On12CreateDevice");
+        IUnknown *queues[1] = {(IUnknown *)queue};
+        if (create_on12 == NULL ||
+            FAILED(create_on12((IUnknown *)device, 0, NULL, 0, queues, 1, 0, &d3d11,
+                               &d3d11_context, NULL)) ||
+            FAILED(ID3D11Device_QueryInterface(d3d11, &dxc_iid_on12_device, (void **)&on12))) {
+            if (d3d11_context != NULL) ID3D11DeviceContext_Release(d3d11_context);
+            if (d3d11 != NULL) ID3D11Device_Release(d3d11);
+            ID3D12CommandQueue_Release(queue);
+            ID3D12Device_Release(device);
+            IDXGIAdapter1_Release(adapter);
+            IDXGIFactory4_Release(factory);
+            DestroyWindow(window);
+            return 7;
+        }
+        dxc_comp_device = d3d11;
+        dxc_comp_context = d3d11_context;
     }
+    fprintf(stderr, "compose-rust: dcomp: surface written with the %s device%s\n",
+            dxc_comp_native ? "native Direct3D 11" : "D3D11On12",
+            dxc_comp_native ? "" : " (the native one could not be made)");
+    dxc_memory_point("with the Direct3D 11 device", adapter);
 
     // The base of the composition swapchain's description below.
     DXGI_SWAP_CHAIN_DESC1 swapchain_description;
@@ -6724,21 +6743,11 @@ static int32_t dxc_open_window(
         comp_description.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
         comp_description.Scaling = DXGI_SCALING_STRETCH;
         comp_description.AlphaMode = DXGI_ALPHA_MODE_IGNORE;
-        made = IDXGIFactory4_CreateSwapChainForComposition(factory, (IUnknown *)d3d11, &comp_description, NULL,
-                                                           &swapchain);
+        made = IDXGIFactory4_CreateSwapChainForComposition(factory, (IUnknown *)dxc_comp_device, &comp_description,
+                                                           NULL, &swapchain);
         HRESULT step = made;
         const char *failed_at = "CreateSwapChainForComposition";
         if (SUCCEEDED(step)) {
-            // The device the surface is written with: a native one, or the D3D11On12 device
-            // where the native one cannot be made (see DxcWin.comp_native).
-            dxc_comp_native = dxc_comp_make_native(adapter, device);
-            if (!dxc_comp_native) {
-                dxc_comp_device = d3d11;
-                dxc_comp_context = d3d11_context;
-            }
-            fprintf(stderr, "compose-rust: dcomp: surface written with the %s device%s\n",
-                    dxc_comp_native ? "native Direct3D 11" : "D3D11On12",
-                    dxc_comp_native ? "" : " (the native one could not be made)");
             // Two surfaces the visual's content takes turns between. With one, BeginDraw waits for
             // DWM to let go of the surface on screen: 7 to 18 ms a drag step in run 44662848036.
             int surfaces = 2;
@@ -6757,9 +6766,9 @@ static int32_t dxc_open_window(
             dxc_comp = NULL;
             dxc_comp_release_native();
             if (swapchain != NULL) IDXGISwapChain1_Release(swapchain);
-            ID3D11On12Device_Release(on12);
-            ID3D11DeviceContext_Release(d3d11_context);
-            ID3D11Device_Release(d3d11);
+            if (on12 != NULL) ID3D11On12Device_Release(on12);
+            if (d3d11_context != NULL) ID3D11DeviceContext_Release(d3d11_context);
+            if (d3d11 != NULL) ID3D11Device_Release(d3d11);
             ID3D12CommandQueue_Release(queue);
             ID3D12Device_Release(device);
             IDXGIAdapter1_Release(adapter);
@@ -6774,17 +6783,6 @@ static int32_t dxc_open_window(
         fprintf(stderr, "compose-rust: dcomp: one path: every size change, drag steps included, painted into the "
                         "window's redirection surface in WM_SIZE; frames at rest to the visual; nothing past the frame, "
                         "drag steps drawn ahead\n");
-    }
-    if (FAILED(made)) {
-        ID3D11On12Device_Release(on12);
-        ID3D11DeviceContext_Release(d3d11_context);
-        ID3D11Device_Release(d3d11);
-        ID3D12CommandQueue_Release(queue);
-        ID3D12Device_Release(device);
-        IDXGIAdapter1_Release(adapter);
-        IDXGIFactory4_Release(factory);
-        DestroyWindow(window);
-        return 7;
     }
     dxc_swapchain_flags = swapchain_description.Flags;
     dxc_memory_point("with the swapchain", adapter);
@@ -7039,7 +7037,7 @@ int32_t dxc_native_frame_begin(void *swapchain_pointer, void **texture_out) {
         return 2;
     }
     dxc_frame_index = 0;
-    if (dxc_buffers[dxc_frame_index] == NULL || dxc_wrapped == NULL) {
+    if (!dxc_draw_texture_ready()) {
         fprintf(stderr, "compose-rust: resize-mode: skipped frame because there is no draw texture\n");
         return 3;
     }
