@@ -5,6 +5,13 @@ adds: the window modules, the design systems, the skiko scripts and the packagin
 
 ## Unreleased (1.13.0-ext.2)
 
+### Compose modules (`org.thisisthepy.compose`)
+
+- **Changed.** A layout node takes less memory (#502). It makes room for children when it gets the
+  first, and a map of alignment lines when there is a line, where every node held three empty lists
+  with room for 16 and an empty map. By calculation that is up to 0.9 KB for each node without
+  children on Kotlin/Native.
+
 ### Window modules (`org.thisisthepy.compose.window`)
 
 - **Added.** A list tells a reader how many rows it has, those out of sight included, and an item
@@ -152,10 +159,6 @@ below do not fit code written against `1.13.0-rc01-ext.2`.
   the data each time a typeface is loaded and keeps none, so its owner can let go of the file while
   Compose's caches still hold the font, and it takes the settings of a variable font
   (compose-rust#1042).
-- **Changed.** A layout node takes less memory (#502). It makes room for children when it gets the
-  first, and a map of alignment lines when there is a line, where every node held three empty lists
-  with room for 16 and an empty map. By calculation that is up to 0.9 KB for each node without
-  children on Kotlin/Native.
 
 ### Design systems (`org.thisisthepy.compose.designsystem`)
 
