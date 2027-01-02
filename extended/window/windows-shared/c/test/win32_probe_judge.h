@@ -46,6 +46,28 @@ enum { PROBE_MARK_TOP_LEFT, PROBE_MARK_TOP_RIGHT, PROBE_MARK_BOTTOM_LEFT, PROBE_
 static const uint32_t probe_mark_colors[PROBE_MARKS] = {0xFFFF0000u, 0xFFFFFF00u, 0xFF00FFFFu, 0xFFFF8000u};
 static const char *const probe_mark_names[PROBE_MARKS] = {"top-left", "top-right", "bottom-left", "bottom-right"};
 
+// The picture of the states mode is a grey that says which of the run's pictures it is: the
+// picture's number in base 8, a digit a channel (red, green, blue), each four levels apart. It
+// stays far from the backdrop's green and the strips' magenta. Numbers come round after 512.
+#define PROBE_NUMBERS 512
+
+/** The colour of picture [number], as a BGRA word. */
+static uint32_t probe_number_color(int number) {
+    uint32_t n = (uint32_t)number % PROBE_NUMBERS;
+    return 0xFF000000u | (0x40u + (n / 64) * 4) << 16 | (0x40u + (n / 8 % 8) * 4) << 8 | (0x40u + (n % 8) * 4);
+}
+
+/** The number of the picture this pixel is from, or -1 when it is of none. */
+static int probe_number_of(const uint8_t *bgra) {
+    int number = 0;
+    for (int channel = 2; channel >= 0; channel--) {
+        int level = bgra[channel] - 0x40;
+        if (level < 0 || level > 28 || level % 4 != 0) return -1;
+        number = number * 8 + level / 4;
+    }
+    return number;
+}
+
 /** A rectangle of pixels, right and bottom exclusive. */
 struct probe_box {
     int32_t left, top, right, bottom;

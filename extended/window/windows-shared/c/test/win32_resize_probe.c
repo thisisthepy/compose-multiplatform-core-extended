@@ -92,7 +92,27 @@ static double probe_now_ms(void) {
     return (double)now.QuadPart * 1000.0 / (double)probe_frequency.QuadPart;
 }
 
-// The picture: grey, with a 4 px magenta strip at the right and at the bottom (PROBE_STRIP).
+// Every picture drawn, by its number (probe_number_color), so a wrong frame says which one it
+// shows: at a handoff that tells the redirection surface's picture from the visual's older ones.
+#define PROBE_PICTURES_MAX PROBE_NUMBERS
+static struct {
+    int cpu, width, height;
+    double at;
+} probe_pictures[PROBE_PICTURES_MAX];
+static int probe_pictures_drawn;
+
+static void probe_picture_drawn(int cpu, int32_t width, int32_t height) {
+    if (probe_pictures_drawn < PROBE_PICTURES_MAX) {
+        probe_pictures[probe_pictures_drawn].cpu = cpu;
+        probe_pictures[probe_pictures_drawn].width = width;
+        probe_pictures[probe_pictures_drawn].height = height;
+        probe_pictures[probe_pictures_drawn].at = probe_now_ms();
+    }
+    probe_pictures_drawn++;
+}
+
+// The picture: a grey that carries its number, with a 4 px magenta strip at the right and at the
+// bottom (PROBE_STRIP).
 // The modes judged by the border (probe_marked) draw the marked picture of
 // win32_probe_judge.h instead: the same, with the four markers and the size code.
 static int probe_marked;
@@ -101,12 +121,13 @@ static void probe_fill(uint8_t *pixels, int32_t row_bytes, int32_t width, int32_
         probe_fill_marked(pixels, row_bytes, width, height);
         return;
     }
+    uint32_t grey = probe_number_color(probe_pictures_drawn);
     for (int32_t y = 0; y < height; y++) {
         uint32_t *row = (uint32_t *)(pixels + (size_t)y * (size_t)row_bytes);
         for (int32_t x = 0; x < width; x++) {
             int strip = x >= width - PROBE_STRIP || y >= height - PROBE_STRIP;
             // BGRA in memory.
-            row[x] = strip ? 0xFFFF00FFu : 0xFF505050u;
+            row[x] = strip ? 0xFFFF00FFu : grey;
         }
     }
 }
@@ -225,6 +246,7 @@ static void probe_draw(void *unused) {
         int32_t row_bytes = 0, width = 0, height = 0;
         if (dxc_native_raster_begin(&pixels, &row_bytes, &width, &height) == 0) {
             probe_fill((uint8_t *)pixels, row_bytes, width, height);
+            probe_picture_drawn(1, width, height);
             InterlockedExchange(&probe_drawn_width, width);
             InterlockedExchange(&probe_drawn_height, height);
             dxc_native_raster_end();
@@ -238,6 +260,7 @@ static void probe_draw(void *unused) {
     float scale = 1.0f;
     dxc_native_window_size(probe_window.window, &width, &height, &scale);
     gpu_paint((ID3D12Resource *)texture, width, height);
+    probe_picture_drawn(0, width, height);
     dxc_native_frame_end(probe_window.queue);
     probe_frames_gpu++;
 }
@@ -366,6 +389,8 @@ static void audit_frame(ID3D11DeviceContext *context, ID3D11Texture2D *full_copy
 // Every composed frame's picture bounds, for the bounds judge after the run.
 struct capture_bound {
     int frame, phase, left, top, right, bottom;
+    // The number of the picture it shows, or -1 (probe_number_of).
+    int picture;
     // When DWM presented the frame, on the performance counter in ms (the window's clock too).
     double at;
 };
@@ -822,7 +847,8 @@ static DWORD WINAPI capture_thread(LPVOID unused) {
             if (!is_backdrop(column + (size_t)y * 4)) { top = y; break; }
         }
         if (capture_bounds_count < CAPTURE_BOUNDS_MAX) {
-            struct capture_bound bound = {capture_frames, (int)phase, left, top, right, bottom,
+            int picture = left >= 0 && right > left ? probe_number_of(row + (size_t)((left + right) / 2) * 4) : -1;
+            struct capture_bound bound = {capture_frames, (int)phase, left, top, right, bottom, picture,
                                           (double)info.LastPresentTime.QuadPart * 1000.0 /
                                               (double)probe_frequency.QuadPart};
             capture_bounds[capture_bounds_count++] = bound;
@@ -1449,6 +1475,23 @@ static int bounds_report(void) {
  * gates on.
  */
 #define PROBE_HANDOFFS_MAX 1024
+
+/**
+ * Which picture a wrong frame shows, among the last ones drawn before it. At a handoff back to the
+ * visual the last CPU picture of the old size was painted into the redirection surface, so a frame
+ * with that one shows the visual not back yet; an older one is what the visual held before.
+ */
+static void picture_report(const struct capture_bound *b) {
+    fprintf(stderr, "probe: HANDOFF-PICTURE frame %d shows picture %d; drawn before it:", b->frame, b->picture);
+    int last = probe_pictures_drawn < PROBE_PICTURES_MAX ? probe_pictures_drawn : PROBE_PICTURES_MAX;
+    while (last > 0 && probe_pictures[last - 1].at > b->at) last--;
+    for (int i = last > 6 ? last - 6 : 0; i < last; i++) {
+        fprintf(stderr, " %d %s %dx%d at %.1f%s", i, probe_pictures[i].cpu ? "cpu" : "gpu", probe_pictures[i].width,
+                probe_pictures[i].height, probe_pictures[i].at, i + 1 < last ? "," : "");
+    }
+    fprintf(stderr, "%s\n", probe_pictures_drawn > PROBE_PICTURES_MAX ? " (picture numbers came round)" : "");
+}
+
 static void handoff_report(void) {
     static double began[PROBE_HANDOFFS_MAX], ended[PROBE_HANDOFFS_MAX];
     static int32_t to_redirection[PROBE_HANDOFFS_MAX];
@@ -1473,6 +1516,7 @@ static void handoff_report(void) {
                     "probe: HANDOFF frame %d phase %s at %.1f ms, handoff to the %s %.1f-%.1f ms: picture x %d-%d y %d-%d\n",
                     b->frame, probe_phase_names[b->phase], b->at, to ? "redirection surface" : "visual", began[h],
                     ended[h], b->left, b->right, b->top, b->bottom);
+            picture_report(b);
         }
     }
     fprintf(stderr,

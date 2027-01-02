@@ -73,6 +73,12 @@ int dxc_dcomp_set_shown(dxc_dcomp *comp, int shown);
 /** Waits until DWM has taken the last commit (IDCompositionDevice::WaitForCommitCompletion). */
 void dxc_dcomp_wait(dxc_dcomp *comp);
 
+/**
+ * The compositor's last frame and the next one it expects (IDCompositionDevice::
+ * GetFrameStatistics), in ms on the clock QueryPerformanceCounter gives. Zero without them.
+ */
+int dxc_dcomp_frame_times(dxc_dcomp *comp, double *last, double *next);
+
 /** Lets go of the surface, the visual, the target and the device, and of comp itself. */
 void dxc_dcomp_release(dxc_dcomp *comp);
 
