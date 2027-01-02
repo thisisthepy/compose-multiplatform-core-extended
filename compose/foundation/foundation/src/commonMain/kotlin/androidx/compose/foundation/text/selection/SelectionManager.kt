@@ -1006,7 +1006,10 @@ internal class SelectionManager(private val selectionRegistrar: SelectionRegistr
         }
     }
 
-    /** Returns currently selected text concatenated by newline characters. */
+    /**
+     * Returns currently selected text concatenated by newline characters. Characters the text's
+     * owner marked as there for its layout alone are left out ([withoutLayoutCharacters]).
+     */
     internal fun getSelectedText(): AnnotatedString? {
         if (selection == null || selectionRegistrar.subselections.isEmpty()) {
             return null
@@ -1014,7 +1017,7 @@ internal class SelectionManager(private val selectionRegistrar: SelectionRegistr
 
         return buildAnnotatedString {
             forEachSelectableWithSelection { _, text, selection, isLastSelectable ->
-                append(text, selection.min, selection.max)
+                append(text.subSequence(selection.min, selection.max).withoutLayoutCharacters())
                 if (!isLastSelectable) append('\n')
                 true
             }
@@ -1799,3 +1802,35 @@ private fun LayoutCoordinates.nearestPointTo(point: Offset): Offset {
 
 // We skip `isCopyKeyEvent(it)` on web, because should handle browser 'copy' event
 internal expect val SelectionManager.skipCopyKeyEvent: Boolean
+
+/**
+ * The tag of a string annotation that marks characters put into a text to steer its layout, such
+ * as a word joiner that keeps a word on one line. The annotation is the character, and each one of
+ * it in the annotated range is left out of a copy.
+ */
+private const val LayoutCharactersTag = "org.thisisthepy.compose.steersLayout"
+
+/** This text without the characters marked with [LayoutCharactersTag]. */
+private fun AnnotatedString.withoutLayoutCharacters(): AnnotatedString {
+    val marks = getStringAnnotations(LayoutCharactersTag, 0, length)
+    if (marks.isEmpty()) return this
+    val dropped = BooleanArray(length)
+    marks.fastForEach { mark ->
+        for (index in mark.start until mark.end) {
+            if (mark.item.contains(text[index])) dropped[index] = true
+        }
+    }
+    // Without the marks first, so that each piece below does not carry a copy of them.
+    val unmarked = flatMapAnnotations {
+        if (it.tag == LayoutCharactersTag) emptyList() else listOf(it)
+    }
+    return buildAnnotatedString {
+        var from = 0
+        for (index in dropped.indices) {
+            if (!dropped[index]) continue
+            if (from < index) append(unmarked, from, index)
+            from = index + 1
+        }
+        if (from < dropped.size) append(unmarked, from, dropped.size)
+    }
+}
