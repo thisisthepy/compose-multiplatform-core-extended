@@ -39,10 +39,10 @@ class ComponentTableTest {
     @Test
     fun fr14_11_5_every_component_of_the_table_is_in_the_adaptive_library() {
         val present = componentsBeside(AdaptiveComponentTable::class.java)
-        val missing = AdaptiveComponentTable.coreComponents.filterNot { "Adaptive$it" in present }
+        val missing = AdaptiveComponentTable.coreComponents.filterNot { it in present }
         assertTrue(
             missing.isEmpty(),
-            "${missing.size} of ${AdaptiveComponentTable.coreComponents.size} components have no Adaptive function: $missing",
+            "${missing.size} of ${AdaptiveComponentTable.coreComponents.size} components are not in the adaptive library: $missing",
         )
     }
 
