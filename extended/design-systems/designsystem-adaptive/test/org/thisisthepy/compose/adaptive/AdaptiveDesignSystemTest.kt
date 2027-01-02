@@ -13,7 +13,7 @@ import kotlin.test.assertTrue
 class AdaptiveDesignSystemTest {
 
     @Test
-    fun fr14_11_5_adaptive_x_seven_systems_table_has_no_empty_cell() {
+    fun fr14_11_5_the_table_has_a_name_in_every_cell() {
         val expectedCount = AdaptiveComponentTable.coreComponents.size * Layer1Library.entries.size
         assertEquals(expectedCount, AdaptiveComponentTable.cells.size)
         for (component in AdaptiveComponentTable.coreComponents) {
