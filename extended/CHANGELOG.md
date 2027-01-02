@@ -17,6 +17,10 @@ adds: the window modules, the design systems, the skiko scripts and the packagin
 
 ### Compose modules (`org.thisisthepy.compose`)
 
+- **Feature.** A copy out of a `SelectionContainer` leaves out characters marked with the string
+  annotation `org.thisisthepy.compose.steersLayout`, whose value is the character: a word joiner or
+  a zero width space put in to steer line breaking (compose-rust#1447). Text without the mark is
+  copied as before.
 - **Fix.** In `ui-test` on skiko targets (desktop, native, web), `cancel()` in
   `performTouchInput` and `performMouseInput` cancels the gesture in the content as Android's
   `ACTION_CANCEL` does: the pressed pointers end with a consumed up, so `tryAwaitRelease()` returns

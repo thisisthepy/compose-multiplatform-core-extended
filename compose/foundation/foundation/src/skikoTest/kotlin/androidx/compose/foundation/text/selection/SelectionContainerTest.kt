@@ -40,6 +40,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlin.test.Test
@@ -188,6 +189,38 @@ class SelectionContainerTest {
             assertEquals(50, it.end.selectableId)
             assertEquals(7, it.end.offset)
         }
+    }
+
+    /** A character marked as there for the layout is not copied, and the same one unmarked is. */
+    @Test
+    fun copiedTextLeavesOutLayoutCharacters() = runComposeUiTest {
+        val selectionState = SelectionState()
+        val joiner = '\u2060'
+        setContent {
+            SelectionContainer(selectionState) {
+                Column {
+                    BasicText(
+                        buildAnnotatedString {
+                            append("a${joiner}b${joiner}c")
+                            // The first was put in, the second is the text's own.
+                            addStringAnnotation(
+                                tag = "org.thisisthepy.compose.steersLayout",
+                                annotation = joiner.toString(),
+                                start = 0,
+                                end = 3,
+                            )
+                        }
+                    )
+                    BasicText("d${joiner}e")
+                }
+            }
+        }
+        runOnIdle { selectionState.selectAll() }
+        waitForIdle()
+        assertEquals(
+            expected = "ab${joiner}c\nd${joiner}e",
+            actual = selectionState.manager?.getSelectedText()?.text,
+        )
     }
 
     @Composable
