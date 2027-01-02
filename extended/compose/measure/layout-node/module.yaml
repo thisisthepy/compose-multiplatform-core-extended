@@ -1,0 +1,28 @@
+# What a layout node costs (#502): a program with no window, linked with this fork's Compose as
+# publish-local.sh left it in the local Maven repository. COMPOSE_VERSION is replaced by the
+# workflow with the version of the commit being measured.
+product:
+  type: macos/app
+  platforms: [ macosArm64 ]
+
+dependencies:
+  - org.thisisthepy.compose.runtime:runtime:COMPOSE_VERSION
+  - org.thisisthepy.compose.foundation:foundation:COMPOSE_VERSION
+  - org.thisisthepy.compose.ui:ui:COMPOSE_VERSION
+
+settings:
+  native:
+    entryPoint: layoutnode.main
+  kotlin:
+    compilerPlugins:
+      - id: androidx.compose.compiler.plugins.kotlin
+        dependency: org.jetbrains.kotlin:kotlin-compose-compiler-plugin-embeddable:2.4.10
+        options:
+          generateFunctionKeyMetaAnnotations: "true"
+          sourceInformation: "true"
+    freeCompilerArgs:
+      - -Xklib-duplicated-unique-name-strategy=allow-first-with-warning
+
+repositories:
+  - id: mavenLocal
+    url: mavenLocal

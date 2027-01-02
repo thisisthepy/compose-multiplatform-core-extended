@@ -137,6 +137,9 @@
   style, variationSettings)` 입니다. `Font(identity, data, weight, style)` 를 대신합니다. 글꼴은
   typeface 를 읽을 때마다 데이터를 요청하고 직접 보관하지 않으므로, Compose 의 캐시에 글꼴이 남아
   있어도 파일을 놓아줄 수 있습니다. 가변 글꼴 설정도 받습니다 (compose-rust#1042).
+- **변경.** 레이아웃 노드가 메모리를 덜 씁니다 (#502). 자식을 담을 자리는 첫 자식이 들어올 때,
+  정렬선의 표는 정렬선이 생길 때 만듭니다. 전에는 모든 노드가 16 칸짜리 빈 목록 셋과 빈 표를
+  들고 있었습니다. 계산으로는 Kotlin/Native 에서 자식이 없는 노드마다 많게는 0.9 KB 가 줍니다.
 
 ### 디자인 시스템 (`org.thisisthepy.compose.designsystem`)
 

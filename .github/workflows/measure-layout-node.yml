@@ -1,0 +1,90 @@
+# What a layout node costs before and after #502, in memory and time. Only on the branch that
+# measures it: the program is extended/compose/measure/layout-node, and compare.py there holds
+# the bar the change has to meet.
+name: Measure a layout node
+
+on:
+  workflow_call: {}
+
+permissions:
+  contents: read
+
+env:
+  KOTLIN_DEFAULT_MAVEN_CENTRAL_URL: https://maven-central.storage-download.googleapis.com/maven2
+  COMPOSE_MAVEN_MIRROR: https://maven-central.storage-download.googleapis.com/maven2
+  JAVA_TOOL_OPTIONS: >-
+    -Dorg.gradle.internal.repository.max.retries=6
+    -Dorg.gradle.internal.repository.initial.backoff=1000
+    -Dorg.gradle.internal.http.connectionTimeout=120000
+    -Dorg.gradle.internal.http.socketTimeout=120000
+
+jobs:
+  build:
+    name: Build the program (${{ matrix.side }})
+    runs-on: macos-latest
+    timeout-minutes: 300
+    strategy:
+      matrix:
+        include:
+          - side: before
+            commit: ad9d8ff3597da4f52ee88ea5c1f91fcccc1cfa7d
+          - side: after
+            commit: 2ed85ea292045667913e39e8680e28f1aeed8a81
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.commit }}
+          sparse-checkout: .github/actions
+          filter: blob:none
+
+      - name: This commit's Compose for macosArm64
+        uses: ./.github/actions/fork-compose
+        with:
+          targets: desktop macosArm64
+
+      - name: The measuring program
+        uses: actions/checkout@v4
+        with:
+          path: measuring
+          sparse-checkout: extended/compose/measure
+
+      - name: Build
+        run: |
+          set -euo pipefail
+          version="$(git show HEAD:gradle.properties | sed -n 's/^jetbrains.publication.version.COMPOSE=//p')"
+          [ -n "$version" ] || { echo "::error::no Compose version in gradle.properties"; exit 1; }
+          cd measuring/extended/compose/measure/layout-node
+          sed -i '' "s/COMPOSE_VERSION\$/$version/" module.yaml
+          ./kotlin build -p macosArm64 -v release
+          kexe="$(find build/tasks -type f -name '*.kexe' -path '*Release*')"
+          [ "$(printf '%s\n' "$kexe" | grep -c .)" = 1 ] || { echo "::error::not one release program: $kexe"; find build -name '*.kexe'; exit 1; }
+          mkdir -p "$RUNNER_TEMP/program"
+          cp "$kexe" "$RUNNER_TEMP/program/${{ matrix.side }}.kexe"
+          "$RUNNER_TEMP/program/${{ matrix.side }}.kexe"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: layout-node-${{ matrix.side }}
+          path: ${{ runner.temp }}/program/
+          retention-days: 14
+
+  compare:
+    name: Compare before and after
+    needs: build
+    runs-on: macos-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: extended/compose/measure
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: layout-node-*
+          path: programs
+          merge-multiple: true
+      - name: Take turns
+        run: |
+          set -euo pipefail
+          chmod +x programs/*.kexe
+          python3 -I extended/compose/measure/layout-node/compare.py test
+          python3 -I extended/compose/measure/layout-node/compare.py run programs/before.kexe programs/after.kexe | tee -a "$GITHUB_STEP_SUMMARY"

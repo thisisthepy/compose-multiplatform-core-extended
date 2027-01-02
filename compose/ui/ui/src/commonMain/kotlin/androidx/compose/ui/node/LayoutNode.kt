@@ -139,8 +139,9 @@ internal class LayoutNode(
     private var virtualChildrenCount = 0
 
     // the list of nodes containing the virtual children as is
+    // Fork: made with no room, as most nodes are leaves. It grows with the first child.
     private val _foldedChildren =
-        MutableVectorWithMutationTracking(mutableVectorOf<LayoutNode>()) {
+        MutableVectorWithMutationTracking(MutableVector<LayoutNode>(0)) {
             layoutDelegate.markChildrenDirty()
         }
     internal val foldedChildren: List<LayoutNode>
@@ -608,7 +609,8 @@ internal class LayoutNode(
         }
     }
 
-    private val _zSortedChildren = mutableVectorOf<LayoutNode>()
+    // Fork: made with no room, as most nodes are leaves.
+    private val _zSortedChildren = MutableVector<LayoutNode>(0)
     private var zSortedChildrenInvalidated = true
 
     /**

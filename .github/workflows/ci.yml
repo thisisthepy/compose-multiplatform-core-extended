@@ -226,3 +226,8 @@ jobs:
     if: contains(needs.plan.outputs.suites, ',extended_publish,')
     uses: ./.github/workflows/extended-publish.yml
     secrets: inherit
+  measure_layout_node:
+    needs: plan
+    if: contains(needs.plan.outputs.suites, ',measure_layout_node,')
+    uses: ./.github/workflows/measure-layout-node.yml
+    secrets: inherit
