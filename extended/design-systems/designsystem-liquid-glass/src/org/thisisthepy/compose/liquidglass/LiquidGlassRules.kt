@@ -19,7 +19,6 @@ import org.thisisthepy.compose.designsystem.ButtonVariant
 import org.thisisthepy.compose.designsystem.CaptionSide
 import org.thisisthepy.compose.designsystem.CaptionStyle
 import org.thisisthepy.compose.designsystem.CaptionTitleAlignment
-import org.thisisthepy.compose.designsystem.CaptionTitlePlacement
 import org.thisisthepy.compose.designsystem.ChipStyle
 import org.thisisthepy.compose.designsystem.ChoicePresentation
 import org.thisisthepy.compose.designsystem.CodeEditorStyle
@@ -1047,7 +1046,6 @@ object LiquidGlassRules : ComponentRules {
         // is inset from the window edge rather than flush with it.
         edgePadding = 22.dp,
         titleAlignment = CaptionTitleAlignment.Center,
-        titlePlacement = CaptionTitlePlacement.SystemCaption,
     )
 
     private const val SCRIM_ALPHA = 0.4f

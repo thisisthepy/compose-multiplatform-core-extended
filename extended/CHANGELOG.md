@@ -33,6 +33,9 @@ adds: the window modules, the design systems, the skiko scripts and the packagin
 
 - **Added.** `CaptionStyle.buttonsAtTop`, true for Fluent, says that the buttons sit at the top of a
   caption taller than they are (compose-rust#1413).
+- **Breaking.** `CaptionTitlePlacement` and `CaptionStyle.titlePlacement` are gone. A top app bar draws
+  its title on every platform, macOS included, because a macOS window with a bar of its own shows no
+  system title (compose-rust#1412). Code that read or set the value drops it.
 
 ## 1.13.0-ext.1 (2027-01-02)
 

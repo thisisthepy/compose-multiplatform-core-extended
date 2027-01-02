@@ -27,6 +27,9 @@
 
 - **추가.** `CaptionStyle.buttonsAtTop` 은 캡션이 버튼보다 높을 때 버튼을 위에 붙인다는 뜻입니다. Fluent 에서
   참입니다(compose-rust#1413).
+- **호환되지 않는 변경.** `CaptionTitlePlacement` 와 `CaptionStyle.titlePlacement` 를 없앴습니다. 자기 막대가 있는
+  macOS 창은 시스템 제목을 보여 주지 않으므로, 상단 막대는 macOS 를 포함한 모든 플랫폼에서 제목을
+  그립니다(compose-rust#1412). 이 값을 읽거나 정하던 코드는 그 줄을 지우면 됩니다.
 
 ## 1.13.0-ext.1 (2027-01-02)
 

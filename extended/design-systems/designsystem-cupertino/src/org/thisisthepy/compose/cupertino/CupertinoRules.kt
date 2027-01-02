@@ -18,7 +18,6 @@ import org.thisisthepy.compose.designsystem.ButtonVariant
 import org.thisisthepy.compose.designsystem.CaptionSide
 import org.thisisthepy.compose.designsystem.CaptionStyle
 import org.thisisthepy.compose.designsystem.CaptionTitleAlignment
-import org.thisisthepy.compose.designsystem.CaptionTitlePlacement
 import org.thisisthepy.compose.designsystem.ChipStyle
 import org.thisisthepy.compose.designsystem.ChoicePresentation
 import org.thisisthepy.compose.designsystem.CodeEditorStyle
@@ -506,7 +505,6 @@ object CupertinoRules : ComponentRules {
         spacing = 8.dp,
         edgePadding = 20.dp,
         titleAlignment = CaptionTitleAlignment.Center,
-        titlePlacement = CaptionTitlePlacement.SystemCaption,
     )
 
     /** A card sheet pulled up over a dimmed screen, with the grabber along its top edge. */
