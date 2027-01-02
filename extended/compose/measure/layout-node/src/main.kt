@@ -1,4 +1,8 @@
-@file:OptIn(kotlin.native.runtime.NativeRuntimeApi::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
+@file:OptIn(
+    kotlin.native.runtime.NativeRuntimeApi::class,
+    kotlin.ExperimentalStdlibApi::class,
+    androidx.compose.ui.ExperimentalComposeUiApi::class,
+)
 
 package layoutnode
 
