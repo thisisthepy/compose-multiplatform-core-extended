@@ -23,6 +23,13 @@ import androidx.compose.ui.platform.LocalCursorBlinkEnabled
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.runtime.CompositionLocalProvider
 import org.thisisthepy.compose.window.EditMenuId
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.unit.dp
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -399,6 +406,71 @@ class ComposeWindowHostTest {
         platform.focusChanges.add(true)
         repeat(3) { host.turn(0) }
         assertEquals(true, focused)
+        host.close()
+    }
+
+    /** What the content read of the window's size when it was last composed, and where a popup was asked to go. */
+    private class SizeSeen {
+        var composed: IntSize? = null
+        var placedIn: IntSize? = null
+        val content: @Composable () -> Unit = {
+            composed = LocalWindowInfo.current.containerSize
+            Box(Modifier.fillMaxSize()) {
+                Popup(popupPositionProvider = object : PopupPositionProvider {
+                    override fun calculatePosition(
+                        anchorBounds: IntRect,
+                        windowSize: IntSize,
+                        layoutDirection: LayoutDirection,
+                        popupContentSize: IntSize,
+                    ): IntOffset {
+                        placedIn = windowSize
+                        return IntOffset(windowSize.width - popupContentSize.width, 0)
+                    }
+                }) { Box(Modifier.size(10.dp)) }
+            }
+        }
+    }
+
+    @Test
+    fun a_resize_reaches_window_info_and_an_open_popup_in_the_same_frame() {
+        val platform = FakePlatform()
+        val surface = FakeSurface()
+        val seen = SizeSeen()
+        val host = host(platform, surface) { seen.content() }
+        assertTrue(host.open())
+        repeat(3) { host.turn(0) }
+        assertEquals(IntSize(200, 100), seen.composed)
+        assertEquals(IntSize(200, 100), seen.placedIn)
+
+        // Drawn from inside the window's own resize handling, which takes no turn.
+        platform.width = 320
+        platform.height = 240
+        assertTrue(surface.painter!!.invoke())
+        assertEquals(IntSize(320, 240), seen.composed, "the content was not composed for the new size")
+        assertEquals(IntSize(320, 240), seen.placedIn, "the popup was placed in the window's old size")
+
+        // And from a turn, smaller again.
+        platform.width = 150
+        platform.height = 90
+        platform.queued.add(WindowEvent(WindowEvent.RESIZE, 150f, 90f, 0, 0, 0, 0, ""))
+        repeat(2) { host.turn(0) }
+        assertEquals(IntSize(150, 90), seen.composed)
+        assertEquals(IntSize(150, 90), seen.placedIn)
+        host.close()
+    }
+
+    @Test
+    fun a_frame_drawn_to_a_canvas_of_another_size_reaches_window_info() {
+        val platform = FakePlatform()
+        val seen = SizeSeen()
+        val host = host(platform, FakeSurface()) { seen.content() }
+        assertTrue(host.open())
+        repeat(3) { host.turn(0) }
+        val picture = Surface.makeRasterN32Premul(260, 130)
+        host.renderTo(picture.canvas, 260, 130)
+        assertEquals(IntSize(260, 130), seen.composed)
+        assertEquals(IntSize(260, 130), seen.placedIn)
+        picture.close()
         host.close()
     }
 }

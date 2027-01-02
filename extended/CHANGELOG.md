@@ -3,7 +3,14 @@
 The upstream changelogs under `compose/` stay upstream's. This one is for the modules this fork
 adds: the window modules, the design systems, the skiko scripts and the packaging templates.
 
-## Unreleased (1.13.0-ext.2)
+## Unreleased
+
+### Window modules (`org.thisisthepy.compose.window`)
+
+- **Fix.** An open popup follows its window's size. `LocalWindowInfo.containerSize` was no state, so
+  a popup went on placing itself in the window it opened in until something else composed it again.
+
+## 1.13.0-ext.2
 
 ### Window modules (`org.thisisthepy.compose.window`)
 

@@ -154,7 +154,9 @@ class ComposeWindowHost(
     private val systemMenus = SystemMenus()
     // Described only while a reader is listening: it costs about a third of a frame.
     private var readerWasListening = false
-    private var size = IntSize.Zero
+    // State, as upstream's own windows have it: a popup places itself by LocalWindowInfo's
+    // container size, and hears of a resize only from a read that composition follows.
+    private var size by mutableStateOf(IntSize.Zero)
     /** The operating system's text size, handed to Compose as `Density.fontScale`. */
     private var textScale = 1f
     private var painted = false
@@ -581,6 +583,7 @@ class ComposeWindowHost(
         sceneMainWork.runPending()
         val fitted = IntSize(widthInPixels, heightInPixels)
         if (current.size != fitted) current.size = fitted
+        size = fitted
         if (scale != null && scale > 0f && (current.density.density != scale || current.density.fontScale != textScale)) {
             current.density = Density(scale, textScale)
             density = scale
