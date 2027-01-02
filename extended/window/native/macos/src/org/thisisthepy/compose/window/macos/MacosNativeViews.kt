@@ -131,7 +131,7 @@ internal data class MaskCut(
 /**
  * The [NativeViews] of a [MacosWindow].
  *
- * Each slot's container is a subview of the window's content view [backdrop], above the Metal
+ * Each slot's container is a subview of the window's content view [content], above the Metal
  * view [scene] and above every slot attached before it. The window reports its first responder
  * and key changes here, and its scene view asks [covers] before it takes a pointer move, a
  * cursor update or a drag, so inside a slot's visible region they are the native view's.
@@ -144,7 +144,8 @@ internal data class MaskCut(
  */
 class MacosNativeViews internal constructor(
     private val owner: MacosWindow,
-    private val backdrop: NSView,
+    private val content: NSView,
+    private val backdrop: NSVisualEffectView?,
     private val scene: NSView,
 ) : NativeViews {
     private val slots = LinkedHashMap<Int, NativeViewSlot>()
@@ -163,13 +164,13 @@ class MacosNativeViews internal constructor(
     val focused: Int? get() = focus.focused
 
     override val parentHandle: Long
-        get() = if (owner.isClosed) 0L else backdrop.objcPtr().toLong()
+        get() = if (owner.isClosed) 0L else content.objcPtr().toLong()
 
     override fun attach(id: Int, handle: Long): Boolean {
         if (handle == 0L || id in slots) return false
         val view = interpretObjCPointerOrNull<platform.darwin.NSObject>(handle.toCPointer<CPointed>()!!.rawValue) as? NSView
             ?: return false
-        if (view === backdrop || view === scene || slots.values.any { it.view === view }) return false
+        if (view === content || view == backdrop || view === scene || slots.values.any { it.view === view }) return false
         lateinit var slot: NativeViewSlot
         val container = NativeViewContainer(
             shows = { point -> shows(slot, point) },
@@ -179,7 +180,7 @@ class MacosNativeViews internal constructor(
         container.wantsLayer = true
         container.layer?.masksToBounds = true
         container.hidden = true
-        // The backdrop is not flipped: a slot keeps its distance from the top when the window
+        // The content view is not flipped: a slot keeps its distance from the top when the window
         // changes height, as the content laid out from the top left does. AppKit tells only a
         // view with a mask that the content view changed size; the container places itself then.
         container.autoresizingMask = NSViewMinYMargin
@@ -187,7 +188,7 @@ class MacosNativeViews internal constructor(
         // Moves the view out of the content view, where a caller making it against
         // [parentHandle] may have put it.
         container.addSubview(view)
-        backdrop.addSubview(container)
+        content.addSubview(container)
         slots[id] = slot
         early.remove(id)?.let {
             slot.region = it
@@ -244,7 +245,7 @@ class MacosNativeViews internal constructor(
     }
 
     /**
-     * Holds the backdrop's blur still while a slot shows, and gives it back to the window's
+     * In a transparent window, holds the backdrop's blur still while a slot shows, and gives it back to the window's
      * active state when none does.
      *
      * The backdrop is an NSVisualEffectView that follows the window's active state, so in a key
@@ -259,7 +260,7 @@ class MacosNativeViews internal constructor(
      * what is behind the window, which is how the window looks when it is not key.
      */
     private fun backdropFollowsSlots() {
-        val effect = backdrop as? NSVisualEffectView ?: return
+        val effect = backdrop ?: return
         val state = if (slots.values.any { it.visible }) {
             NSVisualEffectState.NSVisualEffectStateInactive
         } else {
@@ -296,7 +297,7 @@ class MacosNativeViews internal constructor(
      */
     internal fun covers(locationInWindow: CValue<CGPoint>): Boolean {
         if (slots.isEmpty()) return false
-        val point = backdrop.convertPoint(locationInWindow, fromView = null)
+        val point = content.convertPoint(locationInWindow, fromView = null)
         return slots.values.any { it.visible && shows(it, point) }
     }
 
@@ -341,9 +342,9 @@ class MacosNativeViews internal constructor(
         for (event in events) owner.onEvent?.invoke(event)
     }
 
-    /** Whether [point], in the backdrop's coordinates, shows [slot]'s view. */
+    /** Whether [point], in the content view's coordinates, shows [slot]'s view. */
     private fun shows(slot: NativeViewSlot, point: CValue<CGPoint>): Boolean {
-        val height = backdrop.bounds.useContents { size.height }
+        val height = content.bounds.useContents { size.height }
         return point.useContents { slot.region.contains(x * slot.scale, (height - y) * slot.scale) }
     }
 
@@ -374,7 +375,7 @@ class MacosNativeViews internal constructor(
      */
     private fun place(slot: NativeViewSlot) {
         val scale = owner.window.backingScaleFactor.takeIf { it > 0.0 } ?: 1.0
-        val height = backdrop.bounds.useContents { size.height }
+        val height = content.bounds.useContents { size.height }
         val region = slot.region
         if (region == slot.placed && scale == slot.placedScale && height == slot.placedHeight) return
         slot.placed = region

@@ -3,7 +3,34 @@
 `compose/` 아래의 upstream 변경 기록은 upstream 의 것입니다. 이 문서는 이 포크가 더한 모듈의 변경을 적습니다.
 영어판은 [CHANGELOG.md](CHANGELOG.md) 입니다.
 
-## 미출시 (1.13.0-ext.1)
+## 미출시 (1.13.0-ext.2)
+
+### 창 모듈 (`org.thisisthepy.compose.window`)
+
+- **추가.** 목록은 보이지 않는 줄까지 세어 몇 줄인지, 항목은 자기가 몇 번째인지 화면 낭독기에 알립니다(#506).
+  `AccessibleElement` 에 `rowCount` 와 `rowIndex` 가 생겼고, `CollectionInfo` 와 `CollectionItemInfo` 에서
+  채웁니다. macOS 는 `AXRowCount` 와 `AXIndex` 로, Windows 는 Grid 패턴의 줄 수와 집합 안의 위치와 크기로,
+  Linux 는 객체 속성 `rowcount`, `posinset`, `setsize` 로 알립니다. 줄과 칸이 여럿인 격자는 수를 알리지 않습니다.
+- **변경.** 투명을 요청하지 않은 Kotlin/Native macOS 창에는 `NSVisualEffectView` 가 없습니다(#507). 전에는 모든 창의
+  콘텐츠 뷰가 그 뷰였고, 꺼진 채 그림에 가려져 있었습니다. 이제 콘텐츠 뷰는 보통 뷰이고, 투명한 창은 그 안의 맨
+  아래에 효과 뷰를 둡니다. 콘텐츠 뷰를 `NSVisualEffectView` 로 여기는 코드는 그 자리에서 찾아야 합니다.
+- **수정.** 제목 막대가 더 높을 때도 캡션 버튼은 Windows 의 버튼처럼 위쪽 32 dp 만 차지하고, 그 아래의 띠는 창을
+  옮깁니다. 최대화 버튼의 Snap Layouts 자리가 띠만큼 높았습니다(compose-rust#1413).
+
+### 디자인 시스템
+
+- **호환 깨짐.** `org.thisisthepy.compose.adaptive` 의 중립 컴포넌트가 material3 와 같은 이름을 씁니다
+  (compose-rust#39). `AdaptiveButton` 은 `Button`, `AdaptiveText` 는 `Text`, `AdaptiveSurface` 는 `Surface`
+  입니다. `AdaptiveDivider` 는 material3 처럼 둘로 나뉩니다. `HorizontalDivider` 와, `vertical = true` 이던
+  `VerticalDivider` 입니다. 옛 이름은 없습니다. material3 의 것도 함께 가져오는 파일은 둘 중 하나에 별칭을
+  붙여야 합니다.
+- **추가.** `CaptionStyle.buttonsAtTop` 은 캡션이 버튼보다 높을 때 버튼을 위에 붙인다는 뜻입니다. Fluent 에서
+  참입니다(compose-rust#1413).
+- **호환되지 않는 변경.** `CaptionTitlePlacement` 와 `CaptionStyle.titlePlacement` 를 없앴습니다. 자기 막대가 있는
+  macOS 창은 시스템 제목을 보여 주지 않으므로, 상단 막대는 macOS 를 포함한 모든 플랫폼에서 제목을
+  그립니다(compose-rust#1412). 이 값을 읽거나 정하던 코드는 그 줄을 지우면 됩니다.
+
+## 1.13.0-ext.1 (2027-01-02)
 
 ### 기반과 좌표
 

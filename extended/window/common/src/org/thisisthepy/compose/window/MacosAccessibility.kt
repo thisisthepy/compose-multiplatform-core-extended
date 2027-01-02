@@ -25,6 +25,10 @@ data class MacosAxElement(
     val actions: List<String>,
     /** What `AXExpanded` reports, or null for a control that does not open ([macosAxExpanded]). */
     val expanded: Boolean? = null,
+    /** What `AXRowCount` reports for a collection, or null for an element that has no such attribute. */
+    val rowCount: Int? = null,
+    /** What `AXIndex` reports for an item of a collection, from 0, or null for no such attribute. */
+    val index: Int? = null,
 )
 
 /** An AX value: text for a field, a number for a checkbox, a slider or a progress indicator. */
@@ -138,6 +142,8 @@ fun macosAxElement(element: AccessibleElement): MacosAxElement {
             states and AccessibleState.FOCUSABLE != 0,
         actions = actions,
         expanded = macosAxExpanded(element),
+        rowCount = element.rowCount.takeIf { it >= 0 },
+        index = element.rowIndex.takeIf { it >= 0 },
     )
 }
 

@@ -153,6 +153,43 @@ void move_volume(uia_probe *probe, IUIAutomation *automation, IUIAutomationEleme
     release(slider);
 }
 
+int int_property(IUIAutomationElement *element, PROPERTYID id) {
+    VARIANT value;
+    VariantInit(&value);
+    element->GetCurrentPropertyValueEx(id, TRUE, &value);
+    int result = value.vt == VT_I4 ? value.lVal : -1;
+    VariantClear(&value);
+    return result;
+}
+
+// The list says how many rows it has although one is built, and that one says which it is.
+void read_list(uia_probe *probe, IUIAutomation *automation, IUIAutomationElement *root) {
+    IUIAutomationElement *list = find_id(automation, root, L"16");
+    if (list != nullptr) {
+        IUIAutomationGridPattern *grid = nullptr;
+        list->GetCurrentPatternAs(UIA_GridPatternId, IID_IUIAutomationGridPattern, (void **)&grid);
+        if (grid != nullptr) {
+            grid->get_CurrentRowCount(&probe->list_rows);
+            IUIAutomationElement *built = nullptr;
+            grid->GetItem(500, 0, &built);
+            probe->list_built_row_ok = built != nullptr && automation_id_is(built, L"17");
+            release(built);
+            IUIAutomationElement *unbuilt = nullptr;
+            grid->GetItem(0, 0, &unbuilt);
+            probe->list_unbuilt_row_empty = unbuilt == nullptr;
+            release(unbuilt);
+            release(grid);
+        }
+        release(list);
+    }
+    IUIAutomationElement *item = find_id(automation, root, L"17");
+    if (item != nullptr) {
+        probe->item_position = int_property(item, UIA_PositionInSetPropertyId);
+        probe->item_set_size = int_property(item, UIA_SizeOfSetPropertyId);
+        release(item);
+    }
+}
+
 // Text offers no Invoke, and it is inside the group, not directly in the window.
 void read_inside(uia_probe *probe, IUIAutomation *automation, IUIAutomationElement *root) {
     IUIAutomationElement *text = find_id(automation, root, L"11");
@@ -232,6 +269,7 @@ extern "C" DWORD WINAPI dxc_test_uia_client(void *argument) {
         read_inside(probe, automation, root);
         count_children(probe, automation, root);
         read_focus(probe, automation, root);
+        read_list(probe, automation, root);
     }
     release(root);
     release(automation);

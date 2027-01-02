@@ -48,7 +48,7 @@ import platform.Foundation.numberWithDouble
  * is the window's. Its answer is what AppKit is told.
  *
  * Positions are window points from the top left of [view], counting down as the scene does,
- * whether or not [view] is flipped (the window hands its unflipped backdrop, which is the
+ * whether or not [view] is flipped (the window hands its unflipped content view, which is the
  * reader's parent of the top elements). Each one is turned into screen coordinates when it is
  * asked for, through [axScreenRect], so a window that moved answers with where its controls
  * are now.
@@ -244,6 +244,10 @@ class AxElement internal constructor(private val tree: AppKitAccessibilityTree) 
     override fun isAccessibilitySelected(): Boolean = element.states and AccessibleState.SELECTED != 0
     override fun isAccessibilityExpanded(): Boolean = ax.expanded == true
 
+    /** How many rows a list has, and which one an item is. Not offered where the scene does not say. */
+    override fun accessibilityRowCount(): Long = (ax.rowCount ?: 0).toLong()
+    override fun accessibilityIndex(): Long = (ax.index ?: 0).toLong()
+
     /** A reader opened or closed it through `AXExpanded`: the scene runs the expand or collapse. */
     override fun setAccessibilityExpanded(accessibilityExpanded: Boolean) {
         val action = macosAxExpandAction(element, accessibilityExpanded) ?: return
@@ -316,6 +320,8 @@ class AxElement internal constructor(private val tree: AppKitAccessibilityTree) 
         SELECTOR_SET_VALUE -> ax.valueSettable
         SELECTOR_SET_FOCUSED -> ax.focusSettable
         SELECTOR_SET_EXPANDED -> ax.expanded != null && (has(AccessibleAction.EXPAND) || has(AccessibleAction.COLLAPSE))
+        SELECTOR_ROW_COUNT -> ax.rowCount != null
+        SELECTOR_INDEX -> ax.index != null
         else -> super.isAccessibilitySelectorAllowed(selector)
     }
 }
@@ -327,3 +333,5 @@ private val SELECTOR_SHOW_MENU = NSSelectorFromString("accessibilityPerformShowM
 private val SELECTOR_SET_VALUE = NSSelectorFromString("setAccessibilityValue:")
 private val SELECTOR_SET_FOCUSED = NSSelectorFromString("setAccessibilityFocused:")
 private val SELECTOR_SET_EXPANDED = NSSelectorFromString("setAccessibilityExpanded:")
+private val SELECTOR_ROW_COUNT = NSSelectorFromString("accessibilityRowCount")
+private val SELECTOR_INDEX = NSSelectorFromString("accessibilityIndex")

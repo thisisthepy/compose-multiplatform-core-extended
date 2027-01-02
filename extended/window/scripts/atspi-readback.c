@@ -5,13 +5,15 @@
  *
  * Usage:
  *   atspi-readback <frame name> [--expect role:name]... [--text name=value]...
- *                  [--set name=value]... [--press name]... [--timeout seconds]
+ *                  [--attribute name:key=value]... [--set name=value]... [--press name]...
+ *                  [--timeout seconds]
  *
  * Finds the frame called <frame name> among the desktop's applications, walks everything under
  * it and requires, for each --expect, an object with that role and that name. Roles are named
  * as libatspi names them (entry, push button, label, check box, password text, ...). A role is
  * matched by its number, not its name, because libatspi renames roles between releases: newer
  * ones call a push button "button". Either name is accepted for it.
+ * --attribute requires an object of that name to report that object attribute.
  * --text requires the object of that name that has the Text interface to hold that text;
  * --set replaces the text of the one of that name with EditableText; --press does the first
  * action of the one of that name with actions. The walk is tried
@@ -46,6 +48,8 @@ static const char *expects[MAX_REQUIREMENTS];
 static int expect_count;
 static const char *texts[MAX_REQUIREMENTS];
 static int text_count;
+static const char *attributes[MAX_REQUIREMENTS];
+static int attribute_count;
 static const char *sets[MAX_REQUIREMENTS];
 static int set_count;
 static const char *presses[MAX_REQUIREMENTS];
@@ -231,6 +235,38 @@ static int check_texts(void) {
     return ok;
 }
 
+static int check_attributes(void) {
+    int ok = 1;
+    for (int i = 0; i < attribute_count; i++) {
+        char *name = NULL, *pair = NULL, *key = NULL, *value = NULL;
+        if (!split(attributes[i], ':', &name, &pair) || !split(pair, '=', &key, &value)) {
+            fprintf(stderr, "atspi-readback: --attribute %s is not name:key=value\n", attributes[i]);
+            exit(2);
+        }
+        int there = 0;
+        for (int j = 0; j < found_count && !there; j++) {
+            if (strcmp(found[j].name, name) != 0) continue;
+            GError *error = NULL;
+            GHashTable *said = atspi_accessible_get_attributes(found[j].object, &error);
+            const char *held = said != NULL ? g_hash_table_lookup(said, key) : NULL;
+            there = held != NULL && strcmp(held, value) == 0;
+            g_clear_error(&error);
+            if (said != NULL) g_hash_table_unref(said);
+        }
+        if (there) {
+            printf("atspi-readback: \"%s\" reports %s=%s\n", name, key, value);
+        } else {
+            fprintf(stderr, "atspi-readback: FAIL: \"%s\" does not report %s=%s\n", name, key, value);
+            ok = 0;
+        }
+        g_free(name);
+        g_free(pair);
+        g_free(key);
+        g_free(value);
+    }
+    return ok;
+}
+
 static int do_sets(void) {
     int ok = 1;
     for (int i = 0; i < set_count; i++) {
@@ -276,7 +312,8 @@ static int do_presses(void) {
 int main(int argc, char **argv) {
     if (argc < 2) {
         fprintf(stderr, "usage: atspi-readback <frame name> [--expect role:name]... [--text name=value]... "
-                        "[--set name=value]... [--press name]... [--timeout seconds]\n");
+                        "[--attribute name:key=value]... [--set name=value]... [--press name]... "
+                        "[--timeout seconds]\n");
         return 2;
     }
     const char *frame_name = argv[1];
@@ -287,6 +324,7 @@ int main(int argc, char **argv) {
         const char *value = argv[++i];
         if (strcmp(option, "--expect") == 0 && expect_count < MAX_REQUIREMENTS) expects[expect_count++] = value;
         else if (strcmp(option, "--text") == 0 && text_count < MAX_REQUIREMENTS) texts[text_count++] = value;
+        else if (strcmp(option, "--attribute") == 0 && attribute_count < MAX_REQUIREMENTS) attributes[attribute_count++] = value;
         else if (strcmp(option, "--set") == 0 && set_count < MAX_REQUIREMENTS) sets[set_count++] = value;
         else if (strcmp(option, "--press") == 0 && press_count < MAX_REQUIREMENTS) presses[press_count++] = value;
         else if (strcmp(option, "--timeout") == 0) timeout = atof(value);
@@ -319,6 +357,7 @@ int main(int argc, char **argv) {
     }
     int ok = expectations_met(1);
     ok = check_texts() && ok;
+    ok = check_attributes() && ok;
     ok = do_sets() && ok;
     ok = do_presses() && ok;
     forget();

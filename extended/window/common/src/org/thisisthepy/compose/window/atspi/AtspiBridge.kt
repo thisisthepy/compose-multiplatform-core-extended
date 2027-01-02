@@ -197,6 +197,12 @@ class AtspiBridge(
             if (before.description != node.description) {
                 signals += server.descriptionChanged(++serial, id, node.description)
             }
+            for ((name, now) in node.attributes) {
+                if (before.attributes[name] != now) signals += server.attributeChanged(++serial, id, name, now)
+            }
+            for (name in before.attributes.keys - node.attributes.keys) {
+                signals += server.attributeChanged(++serial, id, name, "")
+            }
             val value = node.range?.current
             if (value != null && before.range?.current != value) signals += server.valueChanged(++serial, id, value)
             for (state in TRACKED_STATES) {

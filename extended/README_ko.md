@@ -350,7 +350,7 @@ runtime 의 클래스는 Google 의 것입니다. 이 포크는 시작한 JetBra
 runtime 은 그 버전의 `androidx.compose.runtime` 에서만 와야 하고, 포크나 JetBrains 그룹의 어떤 것에서도
 와서는 안 됩니다.
 
-모든 것이 한 버전 줄 `<Compose Multiplatform version>-ext.<N>`(`1.13.0-ext.1`)에 있습니다. Compose
+모든 것이 한 버전 줄 `<Compose Multiplatform version>-ext.<N>`(`1.13.0-ext.2`)에 있습니다. Compose
 라이브러리와 다른 라이브러리 줄, 창 모듈, skiko-awt, Gradle 플러그인이 모두 그렇습니다. 그래서 사용하는
 쪽은 한 벌만 고정합니다. `N` 은 그 Compose 에 대한 이 포크의 릴리스 횟수입니다. 각 아티팩트의 소스가
 어느 업스트림 버전인지는 POM 의 description 에 있습니다. 릴리스가 아닌 로컬 빌드는

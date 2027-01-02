@@ -41,7 +41,7 @@ class Win32RecordsTest {
     @Test
     fun recordsHaveTheSizesTheCSideWrites() {
         assertEquals(136L, sizeOf<dxc_event>())
-        assertEquals(504L, sizeOf<dxc_element>())
+        assertEquals(512L, sizeOf<dxc_element>())
         assertEquals(96, Win32Records.TEXT_BYTES)
         assertEquals(256, Win32Records.VALUE_BYTES)
     }
@@ -73,6 +73,8 @@ class Win32RecordsTest {
         record.range_max = 12f
         record.range_value = 13f
         record.active_option_id = 14
+        record.row_count = 15
+        record.row_index = 16
         assertEquals(1, intAt(0), "role")
         assertEquals(listOf(2f, 3f, 4f, 5f), listOf(4, 8, 12, 16).map(::floatAt), "x, y, width, height")
         assertEquals(6, intAt(116), "id")
@@ -82,6 +84,8 @@ class Win32RecordsTest {
         assertEquals(10, intAt(132), "flags")
         assertEquals(listOf(11f, 12f, 13f), listOf(136, 140, 144).map(::floatAt), "range_min, range_max, range_value")
         assertEquals(14, intAt(500), "active_option_id")
+        assertEquals(15, intAt(504), "row_count")
+        assertEquals(16, intAt(508), "row_index")
         assertEquals(20L, record.label.toLong() - base)
         assertEquals(148L, record.value.toLong() - base)
         assertEquals(404L, record.hint.toLong() - base)
@@ -111,6 +115,7 @@ class Win32RecordsTest {
                 states = AccessibleState.ENABLED or AccessibleState.FOCUSED,
                 actions = AccessibleAction.SET_VALUE or AccessibleAction.INCREMENT,
                 rangeMin = 0f, rangeMax = 100f, rangeValue = 50f, activeOptionId = 12,
+                rowCount = 1_000, rowIndex = 500,
             ),
             record,
         )
@@ -125,6 +130,7 @@ class Win32RecordsTest {
         assertEquals(0.toByte(), record.value[3])
         assertEquals('C'.code.toByte(), record.hint[0])
         assertEquals(12, record.active_option_id)
+        assertEquals(1_000 to 500, record.row_count to record.row_index)
     }
 
     /** A plain element says it has no value, range or hint, rather than an empty one. */
@@ -136,6 +142,7 @@ class Win32RecordsTest {
         assertEquals(0, record.flags)
         assertEquals(-1, record.parent_id)
         assertEquals(-1, record.active_option_id)
+        assertEquals(-1 to -1, record.row_count to record.row_index)
         assertEquals(0.toByte(), record.value[0])
         // A range missing one of its numbers is no range.
         assertEquals(

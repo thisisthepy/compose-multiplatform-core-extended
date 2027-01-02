@@ -72,6 +72,21 @@ class AccessibilityRecordsTest {
     }
 
     @Test
+    fun nfr8_a_lists_row_count_and_an_items_index_cross() {
+        val buffer = read(
+            encodeAccessibilityRecords(
+                listOf(
+                    AccessibleElement(ElementRole.LIST, 0f, 0f, 1f, 1f, "Files", id = 1, rowCount = 1_000),
+                    AccessibleElement(ElementRole.LIST_ITEM, 0f, 0f, 1f, 1f, "f500", id = 2, parentId = 1, rowIndex = 500),
+                ),
+            ),
+        )
+        assertEquals(1_000 to -1, buffer.getInt(AX_ROW_COUNT_OFFSET) to buffer.getInt(AX_INDEX_OFFSET))
+        val item = AX_RECORD_BYTES
+        assertEquals(-1 to 500, buffer.getInt(item + AX_ROW_COUNT_OFFSET) to buffer.getInt(item + AX_INDEX_OFFSET))
+    }
+
+    @Test
     fun long_text_is_cut_where_a_character_starts() {
         val long = "가".repeat(200)
         val buffer = read(encodeAccessibilityRecords(listOf(AccessibleElement(ElementRole.TEXT, 0f, 0f, 1f, 1f, long))))

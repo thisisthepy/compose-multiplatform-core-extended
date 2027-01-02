@@ -36,7 +36,7 @@ import org.thisisthepy.compose.material3.MaterialButton
  * Neutral button that delegates to the active Layer 1 design system installed by [AdaptiveTheme].
  */
 @Composable
-fun AdaptiveButton(
+fun Button(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     variant: ButtonVariant = ButtonVariant.Filled,
@@ -76,7 +76,7 @@ fun AdaptiveButton(
 
 /** Neutral text styled by the active Layer 1 design system's [TypeRole] and [ColorRole]. */
 @Composable
-fun AdaptiveText(
+fun Text(
     text: String,
     modifier: Modifier = Modifier,
     typeRole: TypeRole = TypeRole.Body,
@@ -89,7 +89,7 @@ fun AdaptiveText(
 
 /** Neutral surface painted with the active Layer 1 design system's colour and shape roles. */
 @Composable
-fun AdaptiveSurface(
+fun Surface(
     modifier: Modifier = Modifier,
     colorRole: ColorRole = ColorRole.Surface,
     shapeRole: ShapeRole = ShapeRole.Medium,
@@ -105,22 +105,27 @@ fun AdaptiveSurface(
     )
 }
 
-/** Neutral divider using the active Layer 1 design system's thickness and outline colour. */
+/** Neutral line across a column, using the active Layer 1 design system's thickness and outline colour. */
 @Composable
-fun AdaptiveDivider(
+fun HorizontalDivider(
     modifier: Modifier = Modifier,
-    vertical: Boolean = false,
     thickness: Dp? = null,
     color: Color? = null,
 ) {
-    val theme = LocalDesignTheme.current
-    val style = theme.rules.controls(theme).divider
-    val stroke = thickness ?: style.thickness
-    val ink = color ?: style.color
-    val sized = if (vertical) {
-        modifier.fillMaxHeight().width(stroke)
-    } else {
-        modifier.fillMaxWidth().height(stroke)
-    }
-    Box(modifier = sized.background(ink))
+    val style = dividerStyle()
+    Box(modifier.fillMaxWidth().height(thickness ?: style.thickness).background(color ?: style.color))
 }
+
+/** Neutral line down a row, using the active Layer 1 design system's thickness and outline colour. */
+@Composable
+fun VerticalDivider(
+    modifier: Modifier = Modifier,
+    thickness: Dp? = null,
+    color: Color? = null,
+) {
+    val style = dividerStyle()
+    Box(modifier.fillMaxHeight().width(thickness ?: style.thickness).background(color ?: style.color))
+}
+
+@Composable
+private fun dividerStyle() = with(LocalDesignTheme.current) { rules.controls(this).divider }

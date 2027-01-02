@@ -23,6 +23,9 @@
 // (dxc_native_window_configure_caption_height), because the design system decides it.
 #define DXC_CAPTION_HEIGHT_DIP 32
 #define DXC_CAPTION_BUTTON_WIDTH_DIP 46
+// The buttons keep Windows' own height at the top of the strip, however tall the strip is. The
+// strip goes on under them, and moves the window there.
+#define DXC_CAPTION_BUTTON_HEIGHT_DIP 32
 #define DXC_CAPTION_BUTTON_COUNT 3
 
 enum dxc_caption_zone {
@@ -64,6 +67,9 @@ static inline enum dxc_caption_zone dxc_caption_zone_at(
     int32_t from_right = width - x;
     if (from_right <= 0) {
         return DXC_CAPTION_ZONE_CLIENT;
+    }
+    if (y >= dxc_caption_scale(DXC_CAPTION_BUTTON_HEIGHT_DIP, dpi)) {
+        return DXC_CAPTION_ZONE_CAPTION;
     }
     if (from_right <= button) {
         return DXC_CAPTION_ZONE_CLOSE;

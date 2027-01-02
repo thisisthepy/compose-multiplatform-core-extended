@@ -130,4 +130,24 @@ data class AccessibleElement(
      * none. Not its [value], which in an editable one is what was typed.
      */
     val activeOptionId: Int = -1,
+    /**
+     * For a collection laid out in one line: how many rows it has, those out of sight and not
+     * built included, or -1 where the scene does not say.
+     */
+    val rowCount: Int = -1,
+    /** For an item of such a collection: which row it is, from 0, or -1 where the scene does not say. */
+    val rowIndex: Int = -1,
 )
+
+/**
+ * For each element that says which row it is, how many rows the collection it is in has: the
+ * [AccessibleElement.rowCount] of the nearest element around it that gives one. -1 for every
+ * other element, and where no collection counts its rows or the row is past its end.
+ * [parents] is the index of the element each is inside, or -1.
+ */
+fun rowSetSizes(elements: List<AccessibleElement>, parents: IntArray): IntArray = IntArray(elements.size) { index ->
+    val row = elements[index].rowIndex
+    var at = if (row < 0) -1 else parents[index]
+    while (at >= 0 && elements[at].rowCount < 0) at = parents[at]
+    if (at >= 0 && row < elements[at].rowCount) elements[at].rowCount else -1
+}

@@ -31,6 +31,7 @@ static struct dxc_element element(int32_t id, int32_t parent, int32_t role, cons
     el.states = states;
     el.actions = actions;
     el.active_option_id = -1;
+    el.row_count = el.row_index = -1;
     return el;
 }
 

@@ -982,6 +982,36 @@ class AtspiTest {
         assertFalse(Harness(sessionAnswers = false).bridge.readerListening)
     }
 
+    // ---- how many rows a list has ------------------------------------------------------
+
+    private fun files(rows: Int, row: Int) = atspiTreeOf(
+        "Files",
+        listOf(
+            AccessibleElement(ElementRole.LIST, 0f, 0f, 200f, 100f, "Files", id = 1, rowCount = rows),
+            AccessibleElement(ElementRole.GROUP, 0f, 0f, 200f, 20f, "", id = 2, parentId = 1),
+            AccessibleElement(ElementRole.LIST_ITEM, 0f, 0f, 200f, 20f, "f", id = 3, parentId = 2, rowIndex = row),
+        ),
+        1f, 400, 300,
+    )
+
+    @Test
+    fun nfr8_linux_a_list_says_how_many_rows_it_has_and_an_item_which_one_it_is() {
+        val tree = files(1_000, 500)
+        assertEquals(mapOf("rowcount" to "1000"), tree.nodes.getValue(1).attributes)
+        assertEquals(mapOf("posinset" to "501", "setsize" to "1000"), tree.nodes.getValue(3).attributes)
+        assertTrue(tree.nodes.getValue(2).attributes.isEmpty())
+        assertEquals(mapOf("posinset" to "501"), files(-1, 500).nodes.getValue(3).attributes, "the list does not say")
+    }
+
+    @Test
+    fun nfr8_linux_a_list_that_grows_says_its_new_count() {
+        val harness = Harness().also { assertTrue(it.bridge.start()) }
+        harness.bridge.update(files(1_000, 500))
+        harness.bridge.update(files(1_001, 500))
+        val said = harness.a11y.signals().filter { it.member == "AttributesChanged" }
+        assertEquals(listOf(node(1) to "rowcount", node(3) to "setsize"), said.map { it.path to it.kind })
+    }
+
     // ---- a combobox and its active option (#419) -------------------------------------
 
     @Test

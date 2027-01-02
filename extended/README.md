@@ -386,7 +386,7 @@ beside it would be the same classes twice, so `extended/compose/consumer-check` 
 coordinate: on the JVM and on every Kotlin/Native target the runtime must come from
 `androidx.compose.runtime` at that version and from nothing in the fork's or JetBrains' group.
 
-Everything is on one version line, `<Compose Multiplatform version>-ext.<N>` (`1.13.0-ext.1`):
+Everything is on one version line, `<Compose Multiplatform version>-ext.<N>` (`1.13.0-ext.2`):
 the Compose libraries and every other library line, the window modules, skiko-awt and the
 Gradle plugin, so a consumer pins one set. `N` counts this fork's releases on that Compose. The
 upstream version each artifact's sources are is in its POM's description. A local build that is

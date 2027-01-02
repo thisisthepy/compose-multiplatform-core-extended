@@ -57,6 +57,9 @@ struct dxc_ax_element {
     char label[DXC_AX_TEXT_BYTES];
     char value[DXC_AX_TEXT_BYTES];
     char hint[DXC_AX_TEXT_BYTES];
+    // How many rows a list has, and which one an item is, from 0; -1 where the scene does not say.
+    int32_t row_count;
+    int32_t row_index;
 };
 
 _Static_assert(offsetof(struct dxc_ax_element, flags) == 16, "flags offset");
@@ -69,7 +72,9 @@ _Static_assert(offsetof(struct dxc_ax_element, subrole) == 88, "subrole offset")
 _Static_assert(offsetof(struct dxc_ax_element, label) == 120, "label offset");
 _Static_assert(offsetof(struct dxc_ax_element, value) == 376, "value offset");
 _Static_assert(offsetof(struct dxc_ax_element, hint) == 632, "hint offset");
-_Static_assert(sizeof(struct dxc_ax_element) == 888, "record size");
+_Static_assert(offsetof(struct dxc_ax_element, row_count) == 888, "row count offset");
+_Static_assert(offsetof(struct dxc_ax_element, row_index) == 892, "row index offset");
+_Static_assert(sizeof(struct dxc_ax_element) == 896, "record size");
 
 // What `flags` says.
 enum {
@@ -149,6 +154,8 @@ static BOOL dxc_ax_request(int32_t key, int32_t action, NSString *argument) {
 @property (nonatomic) int32_t actions;
 @property (nonatomic) int32_t flags;
 @property (nonatomic) NSRect local;
+@property (nonatomic) int32_t rowCount;
+@property (nonatomic) int32_t rowIndex;
 @property (nonatomic, copy) NSString *axRole;
 @property (nonatomic, copy) NSString *axSubrole;
 @property (nonatomic, copy) NSString *axLabel;
@@ -178,6 +185,10 @@ static BOOL dxc_ax_request(int32_t key, int32_t action, NSString *argument) {
 - (BOOL)isAccessibilityExpanded {
     return (self.states & DXC_STATE_EXPANDABLE) != 0 && (self.states & DXC_STATE_EXPANDED) != 0;
 }
+
+// How many rows a list has, and which one an item is. Not offered where the scene does not say.
+- (NSInteger)accessibilityRowCount { return self.rowCount < 0 ? 0 : self.rowCount; }
+- (NSInteger)accessibilityIndex { return self.rowIndex < 0 ? 0 : self.rowIndex; }
 
 // A reader opened or closed it through AXExpanded: the scene runs the expand or collapse.
 // The same rule as macosAxExpandAction in the common module.
@@ -242,6 +253,8 @@ static BOOL dxc_ax_request(int32_t key, int32_t action, NSString *argument) {
         return (self.states & DXC_STATE_EXPANDABLE) != 0 &&
             (self.actions & (DXC_ACTION_EXPAND | DXC_ACTION_COLLAPSE)) != 0;
     }
+    if (selector == @selector(accessibilityRowCount)) return self.rowCount >= 0;
+    if (selector == @selector(accessibilityIndex)) return self.rowIndex >= 0;
     return [super isAccessibilitySelectorAllowed:selector];
 }
 
@@ -363,6 +376,8 @@ void dxc_native_set_accessibility(const struct dxc_ax_element *elements, int32_t
             element.states = record->states;
             element.actions = record->actions;
             element.flags = record->flags;
+            element.rowCount = record->row_count;
+            element.rowIndex = record->row_index;
             element.local = NSMakeRect(record->x, record->y, record->width, record->height);
             element.axRole = dxc_ax_string(record->role, sizeof record->role) ?: NSAccessibilityGroupRole;
             element.axSubrole = dxc_ax_string(record->subrole, sizeof record->subrole);

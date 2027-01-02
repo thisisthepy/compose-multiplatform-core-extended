@@ -100,12 +100,16 @@ class NativeViewSlotTest {
     }
 
     /** [laidOut] runs in the scene's layout, each time the content's size changed. */
-    private fun withSlot(laidOut: (MacosWindow) -> Unit = {}, body: (Fixture, SolidView) -> Unit) {
+    private fun withSlot(
+        laidOut: (MacosWindow) -> Unit = {},
+        transparent: Boolean = false,
+        body: (Fixture, SolidView) -> Unit,
+    ) {
         val application = NSApplication.sharedApplication()
         application.setActivationPolicy(NSApplicationActivationPolicy.NSApplicationActivationPolicyRegular)
         application.finishLaunching()
         application.activateIgnoringOtherApps(true)
-        val window = MacosWindow(name = "native view", width = 400, height = 320)
+        val window = MacosWindow(name = "native view", width = 400, height = 320, transparent = transparent)
         val timer = NSTimer.timerWithTimeInterval(1.0 / 60.0, repeats = true) { _: NSTimer? -> window.pumpHost(0L) }
         try {
             window.setContent {
@@ -385,8 +389,8 @@ class NativeViewSlotTest {
     }
 
     @Test
-    fun the_backdrop_blur_is_held_still_while_a_view_shows() = withSlot { f, _ ->
-        val backdrop = f.window.window.contentView as platform.AppKit.NSVisualEffectView
+    fun the_backdrop_blur_is_held_still_while_a_view_shows() = withSlot(transparent = true) { f, _ ->
+        val backdrop = f.window.window.contentView!!.subviews.first() as platform.AppKit.NSVisualEffectView
         val inactive = platform.AppKit.NSVisualEffectState.NSVisualEffectStateInactive
         val follows = platform.AppKit.NSVisualEffectState.NSVisualEffectStateFollowsWindowActiveState
         assertEquals(inactive, backdrop.state, "a live blur would let the view reach the screen apart from its frame")
@@ -712,6 +716,7 @@ class NativeViewSlotTest {
         f.views.setVisible(1, false)
         var ready: WebView? = null
         var loaded = false
+        var pageTitle = ""
         val web = AppleWebViewHost().create(
             WebViewConfig(html = "<!doctype html><style>html,body{margin:0;height:100%;background:#ff0000}</style>"),
             object : WebViewListener {
@@ -721,6 +726,10 @@ class NativeViewSlotTest {
 
                 override fun onLoadFinished(url: String, success: Boolean) {
                     loaded = success
+                }
+
+                override fun onTitleChanged(title: String) {
+                    pageTitle = title
                 }
             },
         )
@@ -738,11 +747,23 @@ class NativeViewSlotTest {
                 holes = listOf(PixelRoundRect(f.px(SLOT_X + 10), f.px(SLOT_Y + 10), f.px(60), f.px(40))),
             )
             f.views.setVisible(2, true)
+            // A loaded page is white until it has drawn, which took 284 to 855 ms after its slot
+            // showed in twelve pages on a CI machine. The page says when: its title changes in its
+            // second animation frame, and none of the twelve was still white then.
+            val shown = kotlin.time.TimeSource.Monotonic.markNow()
+            web.evaluateJavaScript(
+                "requestAnimationFrame(function(){requestAnimationFrame(function(){document.title='drawn'})});1",
+            ) {}
+            while (pageTitle != "drawn") {
+                check(shown.elapsedNow().inWholeSeconds < 20) { "the page, loaded after $loadedAfter ms, did not draw" }
+                turn(0.02)
+            }
+            val drawnAfter = shown.elapsedNow().inWholeMilliseconds
             turn(0.5)
             val image = f.image() ?: return@withSlot println("native view: no image of the window to look at")
             assertEquals(
                 'V', image.at(SLOT_X + SLOT_W - 10, SLOT_Y + SLOT_H - 10),
-                "the page, loaded after $loadedAfter ms, is ${image.colourAt(SLOT_X + SLOT_W - 10, SLOT_Y + SLOT_H - 10)}",
+                "the page, loaded after $loadedAfter ms and drawn $drawnAfter ms after its slot showed, is ${image.colourAt(SLOT_X + SLOT_W - 10, SLOT_Y + SLOT_H - 10)}",
             )
             assertEquals('S', image.at(SLOT_X + 40, SLOT_Y + 30), "the scene through the hole")
             assertEquals('S', image.at(SLOT_X + SLOT_W + 4, SLOT_Y + 20), "the scene beside the view")

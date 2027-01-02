@@ -69,7 +69,7 @@ class AccessibilityFrameTest {
 
     @Test
     fun an_unflipped_host_view_still_counts_the_scenes_y_down_from_the_top() {
-        // The Kotlin/Native window hands its backdrop, an unflipped NSVisualEffectView, to the
+        // The Kotlin/Native window hands its content view, which is not flipped, to the
         // tree. Its content is 400x300 at 100,100 on the screen.
         val view = NSView(NSMakeRect(0.0, 0.0, 400.0, 300.0))
         val window = window(view)
@@ -84,7 +84,7 @@ class AccessibilityFrameTest {
     @Test
     fun the_windows_reader_frames_are_where_its_view_draws_them() {
         // The window's own tree, against where its flipped drawing view puts the same
-        // rectangles on the screen. The backdrop becomes the content view and the drawing view
+        // rectangles on the screen. Its container becomes the content view and the drawing view
         // its subview only in initWindow (setContent calls it); before that neither is in the
         // window, and the two sides of this comparison would be in different coordinates.
         NSApplication.sharedApplication()
@@ -92,7 +92,7 @@ class AccessibilityFrameTest {
         try {
             window.initWindow()
             assertSame(window.window, window.view.window, "the drawing view is in the window")
-            assertSame(window.view.superview, window.window.contentView, "and inside the backdrop")
+            assertSame(window.view.superview, window.window.contentView, "and inside the content view")
             window.describeFrom(listOf(top, bottom))
             for (element in listOf(top, bottom)) {
                 val local = CGRectMake(

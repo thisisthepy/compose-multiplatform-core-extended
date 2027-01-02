@@ -110,6 +110,7 @@ static struct dxc_ax_element record(int32_t key, int32_t parent, const char *rol
                                     int32_t actions, int32_t flags, float y) {
     struct dxc_ax_element element;
     memset(&element, 0, sizeof element);
+    element.row_count = element.row_index = -1;
     element.key = key;
     element.parent = parent;
     element.states = DXC_STATE_ENABLED;
@@ -219,6 +220,29 @@ static void check_combobox(void *view_pointer) {
               "the active option is the list box's selected child");
     }
     CHECK(list.accessibilityLinkedUIElements.count == 0, "the list box links to nothing");
+}
+
+// A list says how many rows it has, those not built included, and an item which one it is. An
+// element that is neither offers no such attribute.
+static void check_row_count(void *view_pointer) {
+    NSView *view = (__bridge NSView *)view_pointer;
+    struct dxc_ax_element elements[2];
+    elements[0] = record(21, -1, "AXList", "Files", 0, 0, 40);
+    elements[0].row_count = 1000;
+    elements[1] = record(22, 0, "AXGroup", "f500", 0, 0, 40);
+    elements[1].row_index = 500;
+    for (int i = 0; i < 2; i++) elements[i].linked = -1;
+    dxc_native_set_accessibility(elements, 2, view_pointer);
+    NSAccessibilityElement *list = view.accessibilityChildren.firstObject;
+    NSAccessibilityElement *item = list.accessibilityChildren.firstObject;
+    CHECK(item != nil, "the item is in the list");
+    if (item == nil) return;
+    CHECK(list.accessibilityRowCount == 1000, "the list has %ld rows", (long)list.accessibilityRowCount);
+    CHECK(item.accessibilityIndex == 500, "the item is row %ld", (long)item.accessibilityIndex);
+    CHECK([list isAccessibilitySelectorAllowed:@selector(accessibilityRowCount)], "the list offers its row count");
+    CHECK([item isAccessibilitySelectorAllowed:@selector(accessibilityIndex)], "the item offers its index");
+    CHECK(![item isAccessibilitySelectorAllowed:@selector(accessibilityRowCount)], "the item has no row count");
+    CHECK(![list isAccessibilitySelectorAllowed:@selector(accessibilityIndex)], "the list has no index");
 }
 
 // The window's appearance against the application's: the theme's scheme wins, zero follows.
@@ -1110,7 +1134,8 @@ int main(void) {
             CHECK(strstr(snapshot, "AXMinimizeButton") != NULL, "a minimise button is in the snapshot");
         }
         check_accessibility(windows[0], opened[0].view);
-        check_combobox(opened[1].view);  // another window: the first keeps its form for the checks below
+        check_combobox(opened[1].view);
+        check_row_count(opened[1].view);  // another window: the first keeps its form for the checks below
         check_slot_root(windows[0], opened[0].view);
         check_appearance(windows[0]);
         check_backing_change(windows[0], opened[0].view);

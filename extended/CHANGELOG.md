@@ -3,7 +3,39 @@
 The upstream changelogs under `compose/` stay upstream's. This one is for the modules this fork
 adds: the window modules, the design systems, the skiko scripts and the packaging templates.
 
-## Unreleased (1.13.0-ext.1)
+## Unreleased (1.13.0-ext.2)
+
+### Window modules (`org.thisisthepy.compose.window`)
+
+- **Added.** A list tells a reader how many rows it has, those out of sight included, and an item
+  which one it is (#506). `AccessibleElement` has `rowCount` and `rowIndex`, filled from
+  `CollectionInfo` and `CollectionItemInfo`. macOS reports them as `AXRowCount` and `AXIndex`,
+  Windows as the Grid pattern's row count and as position in set and size of set, Linux as the
+  object attributes `rowcount`, `posinset` and `setsize`. A grid of several rows and columns gives
+  no count.
+- **Change.** A Kotlin/Native macOS window that did not ask to be transparent has no
+  `NSVisualEffectView` (#507). Every window had one as its content view, switched off and covered
+  by the drawing. The content view is now a plain view, and a transparent window has the effect
+  view as the lowest view in it. Code that takes the content view for an `NSVisualEffectView` has
+  to look for it there.
+- **Fixed.** The caption buttons answer for the top 32 dp of a taller title bar only, as Windows' own
+  do, and the strip below them moves the window. The maximise button's Snap Layouts area was as
+  tall as the strip (compose-rust#1413).
+
+### Design systems
+
+- **Breaking.** The neutral components of `org.thisisthepy.compose.adaptive` have material3's names
+  (compose-rust#39): `AdaptiveButton` is `Button`, `AdaptiveText` is `Text` and `AdaptiveSurface` is
+  `Surface`. `AdaptiveDivider` is two, as in material3: `HorizontalDivider`, and `VerticalDivider` for
+  what was `vertical = true`. The old names are gone. A file that also imports material3's own needs
+  an alias for one of the two.
+- **Added.** `CaptionStyle.buttonsAtTop`, true for Fluent, says that the buttons sit at the top of a
+  caption taller than they are (compose-rust#1413).
+- **Breaking.** `CaptionTitlePlacement` and `CaptionStyle.titlePlacement` are gone. A top app bar draws
+  its title on every platform, macOS included, because a macOS window with a bar of its own shows no
+  system title (compose-rust#1412). Code that read or set the value drops it.
+
+## 1.13.0-ext.1 (2027-01-02)
 
 ### Base and coordinates
 

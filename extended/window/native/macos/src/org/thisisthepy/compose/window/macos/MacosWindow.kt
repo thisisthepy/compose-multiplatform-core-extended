@@ -196,7 +196,7 @@ class MacosWindow(
      * a window that never places one does no work for them.
      */
     val nativeViews: MacosNativeViews
-        get() = slots ?: MacosNativeViews(this, backdrop, view).also { slots = it }
+        get() = slots ?: MacosNativeViews(this, content, backdrop, view).also { slots = it }
 
     // Whether the last pointer move was over a native view's visible region, where the scene
     // does not get the pointer. The move that crosses into one is the scene's exit; the move
@@ -256,7 +256,7 @@ class MacosWindow(
     }
 
     internal val reader: AppKitAccessibilityTree by lazy {
-        AppKitAccessibilityTree(backdrop) { id, action, argument -> onAccessibilityAction(id, action, argument) }
+        AppKitAccessibilityTree(content) { id, action, argument -> onAccessibilityAction(id, action, argument) }
     }
 
     val accessibilityActive: Boolean get() = readerIsListening || VoiceOverState.enabled
@@ -620,7 +620,11 @@ class MacosWindow(
         WindowSteps.finished(WindowStep.WindowMade)
     }
 
-    private val backdrop = object : NSVisualEffectView(contentBounds(width, height)) {
+    /**
+     * The window's content view: the drawing view and the native views are in it, and a reader's
+     * tree hangs from it. It draws nothing itself.
+     */
+    private val content = object : NSView(contentBounds(width, height)) {
         override fun accessibilityRole(): String? = MacosAx.GROUP
         override fun isAccessibilityElement(): Boolean = true
         override fun accessibilityChildren(): List<*>? {
@@ -633,6 +637,16 @@ class MacosWindow(
             return if (natives.isEmpty()) reader.roots else reader.roots.orEmpty() + natives
         }
     }.also {
+        it.autoresizingMask = NSViewWidthSizable or NSViewHeightSizable
+        it.wantsLayer = true
+    }
+
+    /**
+     * What is behind the window, blurred, under everything in [content]. Only a [transparent]
+     * window has one: in any other the drawing covers it, and the system still keeps its
+     * layers and the memory they take.
+     */
+    private val backdrop: NSVisualEffectView? = if (!transparent) null else NSVisualEffectView(contentBounds(width, height)).also {
         it.material = NSVisualEffectMaterialUnderWindowBackground
         it.blendingMode = NSVisualEffectBlendingMode.NSVisualEffectBlendingModeBehindWindow
         it.state = NSVisualEffectState.NSVisualEffectStateFollowsWindowActiveState
@@ -1212,14 +1226,12 @@ class MacosWindow(
         windowInitialized = true
         window.setTitle(name)
         applyChrome(window, chrome)
-        installContent(window, backdrop, view)
+        installContent(window, content, view, backdrop)
         if (transparent) {
-            backdrop.state = NSVisualEffectState.NSVisualEffectStateFollowsWindowActiveState
             window.opaque = false
             window.backgroundColor = NSColor.clearColor
             metal.layer.opaque = false
         } else {
-            backdrop.state = NSVisualEffectState.NSVisualEffectStateInactive
             window.opaque = true
             metal.layer.opaque = true
         }
@@ -1615,13 +1627,16 @@ internal fun contentBounds(width: Int, height: Int): CValue<CGRect> =
     platform.Foundation.NSMakeRect(0.0, 0.0, width.toDouble(), height.toDouble())
 
 /**
- * Makes [backdrop] the window's content view and puts [view] over the whole of it.
+ * Makes [content] the window's content view and puts [view] over the whole of it, above
+ * [backdrop] where there is one.
  */
-internal fun installContent(window: NSWindow, backdrop: NSView, view: NSView) {
-    window.contentView = backdrop
-    view.setFrame(backdrop.bounds)
-    view.autoresizingMask = NSViewWidthSizable or NSViewHeightSizable
-    backdrop.addSubview(view)
+internal fun installContent(window: NSWindow, content: NSView, view: NSView, backdrop: NSView? = null) {
+    window.contentView = content
+    for (part in listOfNotNull(backdrop, view)) {
+        part.setFrame(content.bounds)
+        part.autoresizingMask = NSViewWidthSizable or NSViewHeightSizable
+        content.addSubview(part)
+    }
 }
 
 /**

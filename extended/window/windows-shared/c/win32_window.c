@@ -228,6 +228,10 @@ struct dxc_element {
     char value[DXC_VALUE_BYTES];
     char hint[DXC_TEXT_BYTES];
     int32_t active_option_id;
+    // How many rows a list has, those out of sight included, and which one an item is, from 0;
+    // -1 where the scene does not say.
+    int32_t row_count;
+    int32_t row_index;
 };
 
 // The Kotlin writers (Win32Records.kt by cinterop's layout, Win32GraalWindow.kt by offset)
@@ -249,7 +253,9 @@ _Static_assert(offsetof(struct dxc_element, range_value) == 144, "dxc_element ra
 _Static_assert(offsetof(struct dxc_element, value) == 148, "dxc_element value offset");
 _Static_assert(offsetof(struct dxc_element, hint) == 404, "dxc_element hint offset");
 _Static_assert(offsetof(struct dxc_element, active_option_id) == 500, "dxc_element active_option_id offset");
-_Static_assert(sizeof(struct dxc_element) == 504, "dxc_element size");
+_Static_assert(offsetof(struct dxc_element, row_count) == 504, "dxc_element row_count offset");
+_Static_assert(offsetof(struct dxc_element, row_index) == 508, "dxc_element row_index offset");
+_Static_assert(sizeof(struct dxc_element) == 512, "dxc_element size");
 
 enum {
     DXC_ELEMENT_HAS_VALUE = 1 << 0,
@@ -1048,7 +1054,7 @@ static int dxc_uia_control_type(int32_t role) {
 // Each element implements the first two, and the control patterns that fit it
 // (win32_uia.h decides which):
 //   IInvokeProvider, IToggleProvider, IValueProvider, IRangeValueProvider,
-//   ISelectionItemProvider, IExpandCollapseProvider
+//   ISelectionItemProvider, IExpandCollapseProvider, IGridProvider
 //
 // A reader's request (invoke, toggle, set a value, take focus) is not done
 // here. It is written to the window's event queue as DXC_EVENT_ACCESSIBILITY_ACTION
@@ -1072,6 +1078,7 @@ struct DxcProvider {
     IRangeValueProviderVtbl *range_vtbl;
     ISelectionItemProviderVtbl *selection_vtbl;
     IExpandCollapseProviderVtbl *expand_vtbl;
+    IGridProviderVtbl *grid_vtbl;
     LONG ref_count;
     // Its position in the root's children. An element the scene keeps (the same id) keeps
     // its object across pushes and is given its new position and description.
@@ -1192,6 +1199,13 @@ static HRESULT STDMETHODCALLTYPE dxc_expand_expand(IExpandCollapseProvider *self
 static HRESULT STDMETHODCALLTYPE dxc_expand_collapse(IExpandCollapseProvider *self);
 static HRESULT STDMETHODCALLTYPE dxc_expand_get_state(IExpandCollapseProvider *self, enum ExpandCollapseState *out);
 
+static HRESULT STDMETHODCALLTYPE dxc_grid_qi(IGridProvider *self, REFIID riid, void **out);
+static ULONG STDMETHODCALLTYPE dxc_grid_addref(IGridProvider *self);
+static ULONG STDMETHODCALLTYPE dxc_grid_release(IGridProvider *self);
+static HRESULT STDMETHODCALLTYPE dxc_grid_get_item(IGridProvider *self, int row, int column, IRawElementProviderSimple **out);
+static HRESULT STDMETHODCALLTYPE dxc_grid_get_row_count(IGridProvider *self, int *out);
+static HRESULT STDMETHODCALLTYPE dxc_grid_get_column_count(IGridProvider *self, int *out);
+
 // ---------------------------------------------------------------------------
 // Vtables
 // ---------------------------------------------------------------------------
@@ -1303,6 +1317,15 @@ static IExpandCollapseProviderVtbl dxc_expand_vtbl = {
     dxc_expand_expand,
     dxc_expand_collapse,
     dxc_expand_get_state,
+};
+
+static IGridProviderVtbl dxc_grid_vtbl = {
+    dxc_grid_qi,
+    dxc_grid_addref,
+    dxc_grid_release,
+    dxc_grid_get_item,
+    dxc_grid_get_row_count,
+    dxc_grid_get_column_count,
 };
 
 // ---------------------------------------------------------------------------
@@ -1448,6 +1471,8 @@ static HRESULT STDMETHODCALLTYPE dxc_provider_qi(
         found = &provider->selection_vtbl;
     } else if (IsEqualIID(riid, &IID_IExpandCollapseProvider) && (patterns & DXC_UIA_EXPAND_COLLAPSE)) {
         found = &provider->expand_vtbl;
+    } else if (IsEqualIID(riid, &IID_IGridProvider) && (patterns & DXC_UIA_GRID)) {
+        found = &provider->grid_vtbl;
     }
     *out = found;
     if (found == NULL) return E_NOINTERFACE;
@@ -1497,10 +1522,17 @@ static HRESULT STDMETHODCALLTYPE dxc_provider_get_pattern_provider(
         found = &provider->selection_vtbl;
     } else if (id == UIA_ExpandCollapsePatternId && (patterns & DXC_UIA_EXPAND_COLLAPSE)) {
         found = &provider->expand_vtbl;
+    } else if (id == UIA_GridPatternId && (patterns & DXC_UIA_GRID)) {
+        found = &provider->grid_vtbl;
     }
     if (found != NULL) InterlockedIncrement(&provider->ref_count);
     *out = (IUnknown *)found;
     return S_OK;
+}
+
+/** The element at [index] of the root [context], for the rules in win32_uia.h that walk the tree. */
+static const struct dxc_element *dxc_provider_element(const void *context, int32_t index) {
+    return &((const DxcRootProvider *)context)->children[index]->snapshot;
 }
 
 static void dxc_variant_bool(VARIANT *out, int value) {
@@ -1544,6 +1576,20 @@ static HRESULT STDMETHODCALLTYPE dxc_provider_get_property_value(
         if (el->flags & DXC_ELEMENT_HAS_HINT) {
             out->vt = VT_BSTR;
             out->bstrVal = dxc_bstr_from_utf8(el->hint);
+        }
+    } else if (id == UIA_PositionInSetPropertyId) {
+        // Narrator reads the two as "5 of 1000", counted from 1.
+        if (el->row_index >= 0) {
+            out->vt = VT_I4;
+            out->lVal = el->row_index + 1;
+        }
+    } else if (id == UIA_SizeOfSetPropertyId) {
+        int32_t size = dxc_provider_live(provider)
+            ? dxc_uia_set_size(dxc_provider_element, provider->root, provider->root->links, provider->index)
+            : -1;
+        if (size >= 0) {
+            out->vt = VT_I4;
+            out->lVal = size;
         }
     } else if (id == UIA_LandmarkTypePropertyId) {
         if (el->role == DXC_ROLE_NAVIGATION) {
@@ -1719,6 +1765,7 @@ DXC_PATTERN_IUNKNOWN(dxc_value, IValueProvider, value_vtbl)
 DXC_PATTERN_IUNKNOWN(dxc_range, IRangeValueProvider, range_vtbl)
 DXC_PATTERN_IUNKNOWN(dxc_selection, ISelectionItemProvider, selection_vtbl)
 DXC_PATTERN_IUNKNOWN(dxc_expand, IExpandCollapseProvider, expand_vtbl)
+DXC_PATTERN_IUNKNOWN(dxc_grid, IGridProvider, grid_vtbl)
 
 // Invoke: what a click does.
 static HRESULT STDMETHODCALLTYPE dxc_invoke_invoke(IInvokeProvider *self) {
@@ -1868,6 +1915,35 @@ static HRESULT STDMETHODCALLTYPE dxc_expand_collapse(IExpandCollapseProvider *se
 
 static HRESULT STDMETHODCALLTYPE dxc_expand_get_state(IExpandCollapseProvider *self, enum ExpandCollapseState *out) {
     *out = (enum ExpandCollapseState)dxc_uia_expand_state(DXC_PROVIDER_FROM(self, expand_vtbl)->snapshot.states);
+    return S_OK;
+}
+
+// Grid: a list says how many rows it has, whether or not they have been built. It has one
+// column. An item that is not built has no element, and asking for it answers with none.
+static HRESULT STDMETHODCALLTYPE dxc_grid_get_item(
+    IGridProvider *self, int row, int column, IRawElementProviderSimple **out
+) {
+    DxcProvider *provider = DXC_PROVIDER_FROM(self, grid_vtbl);
+    *out = NULL;
+    if (row < 0 || row >= provider->snapshot.row_count || column != 0) return E_INVALIDARG;
+    if (!dxc_provider_live(provider)) return UIA_E_ELEMENTNOTAVAILABLE;
+    DxcRootProvider *root = provider->root;
+    int32_t found = dxc_uia_row(dxc_provider_element, root, root->links, root->child_count, provider->index, row);
+    if (found >= 0) {
+        InterlockedIncrement(&root->children[found]->ref_count);
+        *out = (IRawElementProviderSimple *)&root->children[found]->simple_vtbl;
+    }
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE dxc_grid_get_row_count(IGridProvider *self, int *out) {
+    *out = DXC_PROVIDER_FROM(self, grid_vtbl)->snapshot.row_count;
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE dxc_grid_get_column_count(IGridProvider *self, int *out) {
+    (void)self;
+    *out = 1;
     return S_OK;
 }
 
@@ -2140,6 +2216,7 @@ static DxcProvider *dxc_create_provider(
     provider->range_vtbl = &dxc_range_vtbl;
     provider->selection_vtbl = &dxc_selection_vtbl;
     provider->expand_vtbl = &dxc_expand_vtbl;
+    provider->grid_vtbl = &dxc_grid_vtbl;
     provider->ref_count = 1;
     provider->index = index;
     provider->alive = 1;
@@ -2231,6 +2308,12 @@ static void dxc_raise_changes(DxcProvider *provider, const struct dxc_element *b
     if (patterns & DXC_UIA_EXPAND_COLLAPSE) {
         dxc_raise_int_change(provider, UIA_ExpandCollapseExpandCollapseStatePropertyId,
                              dxc_uia_expand_state(before->states), dxc_uia_expand_state(after->states));
+    }
+    if (patterns & DXC_UIA_GRID) {
+        dxc_raise_int_change(provider, UIA_GridRowCountPropertyId, before->row_count, after->row_count);
+    }
+    if (before->row_index >= 0 && after->row_index >= 0) {
+        dxc_raise_int_change(provider, UIA_PositionInSetPropertyId, before->row_index + 1, after->row_index + 1);
     }
     if (patterns & DXC_UIA_VALUE) {
         dxc_raise_text_change(provider, UIA_ValueValuePropertyId,

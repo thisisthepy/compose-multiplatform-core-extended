@@ -128,6 +128,10 @@ struct dxc_element {
     char hint[DXC_TEXT_BYTES];
     // For a combobox, the id of the option it points at while focus stays in it, or -1 for none.
     int32_t active_option_id;
+    // How many rows a list has, those out of sight included, and which one an item is, from 0;
+    // -1 where the scene does not say.
+    int32_t row_count;
+    int32_t row_index;
 };
 
 // What `flags` of an element says.

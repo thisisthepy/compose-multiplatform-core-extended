@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
@@ -223,6 +225,62 @@ class SceneAccessibilityTest {
         val opened = platform.last().single { it.label == "Details" }
         assertTrue(opened.states and AccessibleState.EXPANDED != 0)
         assertEquals(AccessibleAction.COLLAPSE, opened.actions and (AccessibleAction.EXPAND or AccessibleAction.COLLAPSE))
+        host.close()
+    }
+
+    /** A lazy list builds the rows in sight; what it says about itself is the whole of it. */
+    @Test
+    fun a_lazy_list_of_1000_items_says_so_and_each_item_which_one_it_is() {
+        val platform = FakePlatform().apply { listening = true }
+        var rows by mutableStateOf(1_000)
+        val host = opened(platform) {
+            LazyColumn(
+                Modifier.size(100.dp, 100.dp).semantics { collectionInfo = CollectionInfo(rowCount = rows, columnCount = 1) },
+                state = rememberLazyListState(initialFirstVisibleItemIndex = 500),
+            ) {
+                items(rows) { row ->
+                    Box(
+                        Modifier.size(100.dp, 20.dp).semantics(mergeDescendants = true) {
+                            collectionItemInfo = CollectionItemInfo(row, 1, 0, 1)
+                        },
+                    ) { BasicText("Row $row") }
+                }
+            }
+        }
+        repeat(3) { host.turn(0) }
+        val list = platform.last().single { it.role == ElementRole.LIST }
+        assertEquals(1_000, list.rowCount)
+        assertEquals(-1, list.rowIndex)
+        val items = platform.last().filter { it.role == ElementRole.LIST_ITEM }
+        assertTrue(items.size < 100, "only the rows in sight are there: ${items.size}")
+        assertEquals(items.map { it.label }, items.map { "Row ${it.rowIndex}" })
+        assertTrue(items.any { it.rowIndex == 500 }, "$items")
+
+        rows = 1_001
+        repeat(3) { host.turn(0) }
+        assertEquals(1_001, platform.last().single { it.role == ElementRole.LIST }.rowCount)
+        host.close()
+    }
+
+    /** A row of items is numbered along its columns; a grid of both has no one count. */
+    @Test
+    fun a_horizontal_list_is_counted_across_and_a_grid_is_not_counted() {
+        val platform = FakePlatform().apply { listening = true }
+        val host = opened(platform) {
+            Column {
+                for ((name, info) in listOf("across" to CollectionInfo(1, 3), "grid" to CollectionInfo(2, 3))) {
+                    Row(Modifier.semantics { contentDescription = name; collectionInfo = info }) {
+                        Box(Modifier.size(20.dp).semantics { contentDescription = "$name item"; collectionItemInfo = CollectionItemInfo(0, 1, 2, 1) })
+                    }
+                }
+            }
+        }
+        repeat(3) { host.turn(0) }
+        fun said(name: String) = platform.last().single { it.label == name }.let { it.rowCount to it.rowIndex }
+        assertEquals(3 to -1, said("across"))
+        assertEquals(-1 to 2, said("across item"))
+        assertEquals(-1 to -1, said("grid"))
+        assertEquals(-1 to -1, said("grid item"))
         host.close()
     }
 

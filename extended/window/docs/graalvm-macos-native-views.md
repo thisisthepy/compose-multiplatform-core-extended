@@ -31,7 +31,8 @@ as `NATIVE_VIEW_FOCUS_IN` / `NATIVE_VIEW_FOCUS_OUT` (slot id in `keyCode`) and `
 - **Kotlin/Native macOS.** `MacosNativeViews` does everything in Kotlin over AppKit: a
   `NativeViewContainer` per slot (hit test pass-through outside the visible region,
   `acceptsFirstMouse`, swallows unhandled mouse events), containers as subviews of the content
-  view (`backdrop`, an `NSVisualEffectView`) above the Metal view, frames in points with y
+  view above the Metal view (a transparent window also has `backdrop`, an `NSVisualEffectView`,
+  under both), frames in points with y
   flipped, the clip as the container's bounds with `masksToBounds`, holes as a `CAShapeLayer`
   even-odd mask (or an alpha bitmap when holes overlap), placement inside the thread's current
   Core Animation transaction, the backdrop held `Inactive` while a slot shows, focus read from

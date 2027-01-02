@@ -26,7 +26,7 @@ settings:
     enabled: true
     group: org.thisisthepy.compose.window
     artifactId: android-webview
-    version: 1.13.0-ext.1
+    version: 1.13.0-ext.2
 
 repositories:
   - id: mavenLocal

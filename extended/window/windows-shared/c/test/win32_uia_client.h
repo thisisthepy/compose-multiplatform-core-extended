@@ -36,6 +36,11 @@ struct uia_probe {
     int root_children;
     int focused_ok;
     int help_ok;
+    int list_rows;              // GridPattern's RowCount of the list
+    int list_built_row_ok;      // GetItem(500, 0) is the row that is there
+    int list_unbuilt_row_empty; // GetItem(0, 0) answers with no element
+    int item_position;
+    int item_set_size;
 };
 
 // The thread body: CreateThread(NULL, 0, dxc_test_uia_client, &probe, 0, NULL). The thread

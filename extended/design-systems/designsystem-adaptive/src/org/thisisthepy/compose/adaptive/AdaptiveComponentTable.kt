@@ -44,7 +44,7 @@ object AdaptiveComponentTable {
         "Switch",
         "Slider",
         "ProgressIndicator",
-        "Divider",
+        "HorizontalDivider",
         "Card",
         "Surface",
         "Dialog",

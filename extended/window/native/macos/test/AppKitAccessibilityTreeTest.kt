@@ -82,6 +82,26 @@ class AppKitAccessibilityTreeTest {
     }
 
     @Test
+    fun nfr8_a_list_reports_its_row_count_and_an_item_its_index() {
+        val (_, tree) = tree()
+        tree.update(
+            listOf(
+                AccessibleElement(ElementRole.LIST, 0f, 0f, 400f, 300f, "Files", id = 1, rowCount = 1_000),
+                AccessibleElement(ElementRole.LIST_ITEM, 0f, 0f, 400f, 20f, "f500", id = 2, parentId = 1, rowIndex = 500),
+            ),
+        )
+        val (list, item) = tree.all
+        val rowCount = NSSelectorFromString("accessibilityRowCount")
+        val index = NSSelectorFromString("accessibilityIndex")
+        assertEquals(1_000L, list.accessibilityRowCount())
+        assertEquals(500L, item.accessibilityIndex())
+        assertTrue(list.isAccessibilitySelectorAllowed(rowCount))
+        assertTrue(item.isAccessibilitySelectorAllowed(index))
+        assertFalse(item.isAccessibilitySelectorAllowed(rowCount), "an item has no rows")
+        assertFalse(list.isAccessibilitySelectorAllowed(index), "the list is no item")
+    }
+
+    @Test
     fun nfr8_a_checked_checkbox_reports_one() {
         val (_, tree) = tree()
         tree.update(form)

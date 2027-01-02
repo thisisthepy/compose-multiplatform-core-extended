@@ -434,7 +434,40 @@ internal fun SemanticsNode.describe(parentId: Int, density: Float): AccessibleEl
         rangeMin = range?.range?.start,
         rangeMax = range?.range?.endInclusive,
         rangeValue = range?.current,
+        rowCount = config.rowCount(),
+        rowIndex = rowIndex(),
     )
+}
+
+/**
+ * How many rows a collection in one line says it has, down or across, or -1 where it does not
+ * say. A grid of several rows and columns has no one count its items are numbered in.
+ */
+private fun SemanticsConfiguration.rowCount(): Int {
+    val info = getOrNull(SemanticsProperties.CollectionInfo) ?: return -1
+    return when {
+        info.columnCount == 1 -> info.rowCount
+        info.rowCount == 1 -> info.columnCount
+        else -> -1
+    }.coerceAtLeast(-1)
+}
+
+/** Which row of the collection around it an item is, along the collection's one line, or -1. */
+private fun SemanticsNode.rowIndex(): Int {
+    val item = config.getOrNull(SemanticsProperties.CollectionItemInfo) ?: return -1
+    var at = parent
+    while (at != null) {
+        val info = at.config.getOrNull(SemanticsProperties.CollectionInfo)
+        if (info != null) {
+            return when {
+                info.columnCount == 1 -> item.rowIndex
+                info.rowCount == 1 -> item.columnIndex
+                else -> -1
+            }.coerceAtLeast(-1)
+        }
+        at = at.parent
+    }
+    return -1
 }
 
 /**

@@ -79,6 +79,9 @@ class AtspiReadbackTest {
                         states = AccessibleState.ENABLED or AccessibleState.FOCUSABLE,
                         actions = AccessibleAction.PRESS or AccessibleAction.FOCUS,
                     ),
+                    // A list of 1,000 rows of which one is built.
+                    AccessibleElement(ElementRole.LIST, 20f, 150f, 200f, 100f, "Files", id = 5, parentId = 1, rowCount = 1_000),
+                    AccessibleElement(ElementRole.LIST_ITEM, 20f, 150f, 200f, 20f, "f500", id = 6, parentId = 5, rowIndex = 500),
                 ),
             )
             repeat(10) { window.pump(10) }
@@ -86,7 +89,8 @@ class AtspiReadbackTest {
             println("kotlin/native x11 joined the accessibility bus as ${window.accessibilityBusName}")
             val read = Read(
                 "'$reader' 'atspi readback' --expect 'panel:Profile' --expect 'label:Your name' " +
-                    "--expect 'entry:Name' --expect 'push button:Save' --text 'Name=Ada' " +
+                    "--expect 'entry:Name' --expect 'push button:Save' --attribute 'Files:rowcount=1000' " +
+                    "--attribute 'f500:posinset=501' --attribute 'f500:setsize=1000' --text 'Name=Ada' " +
                     "--set 'Name=Grace' --press 'Save'",
             )
             worker.execute(TransferMode.SAFE, { read }) { state ->

@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.toKString
+import kotlinx.cinterop.useContents
 import org.thisisthepy.compose.window.WindowConfig
 import org.thisisthepy.compose.window.WindowEvent
 import org.thisisthepy.compose.window.WindowListener
@@ -23,6 +24,11 @@ import org.thisisthepy.compose.window.macos.MacosWindowPlatform
 import org.thisisthepy.compose.window.macos.macosWindowStyleMask
 import org.thisisthepy.compose.window.macos.runMacosWindow
 import platform.AppKit.NSApplication
+import platform.AppKit.NSView
+import platform.AppKit.NSVisualEffectBlendingMode
+import platform.AppKit.NSVisualEffectState
+import platform.AppKit.NSVisualEffectView
+import platform.AppKit.NSWindow
 import platform.AppKit.NSWindowStyleMaskBorderless
 import platform.AppKit.NSWindowStyleMaskFullSizeContentView
 import platform.AppKit.NSWindowStyleMaskResizable
@@ -34,6 +40,17 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class MacosWindowPlatformTest {
+    /** The effect views in the window's content. The system's own title bar has some, which are not the window's. */
+    private fun effectViews(window: NSWindow): List<NSVisualEffectView> {
+        val found = ArrayList<NSVisualEffectView>()
+        fun look(view: NSView) {
+            if (view is NSVisualEffectView) found += view
+            view.subviews.forEach { look(it as NSView) }
+        }
+        window.contentView?.let(::look)
+        return found
+    }
+
     @Test
     fun styleMaskReflectsResizableDecoratedAndFullSizeFlags() {
         val defaultMask = macosWindowStyleMask(resizable = true, decorated = true, fullSizeContentView = true)
@@ -74,6 +91,7 @@ class MacosWindowPlatformTest {
             val nsWindow = assertNotNull(platform.nativeWindow)
             assertEquals(0uL, nsWindow.styleMask and NSWindowStyleMaskResizable)
             assertTrue(nsWindow.opaque)
+            assertEquals(emptyList(), effectViews(nsWindow), "a window that asked for no backdrop has no effect view")
         } finally {
             platform.close()
         }
@@ -95,6 +113,16 @@ class MacosWindowPlatformTest {
             val nsWindow = assertNotNull(transparentPlatform.nativeWindow)
             assertTrue(nsWindow.styleMask and NSWindowStyleMaskResizable != 0uL)
             assertFalse(nsWindow.opaque)
+            val effect = effectViews(nsWindow).single()
+            assertEquals(NSVisualEffectBlendingMode.NSVisualEffectBlendingModeBehindWindow, effect.blendingMode)
+            assertEquals(NSVisualEffectState.NSVisualEffectStateFollowsWindowActiveState, effect.state)
+            val content = assertNotNull(nsWindow.contentView)
+            assertEquals(effect, content.subviews.first() as NSView, "it is under the drawing")
+            assertEquals(
+                content.bounds.useContents { size.width to size.height },
+                effect.frame.useContents { size.width to size.height },
+                "and as large as the content",
+            )
         } finally {
             transparentPlatform.close()
         }

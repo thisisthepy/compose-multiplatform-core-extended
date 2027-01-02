@@ -75,6 +75,8 @@ fun encodeAccessibilityRecords(elements: List<AccessibleElement>, limit: Int = M
         putText(buffer, at + AX_LABEL_OFFSET, AX_TEXT_BYTES, element.label)
         putText(buffer, at + AX_VALUE_OFFSET, AX_TEXT_BYTES, text ?: "")
         putText(buffer, at + AX_HINT_OFFSET, AX_TEXT_BYTES, element.hint ?: "")
+        buffer.putInt(at + AX_ROW_COUNT_OFFSET, ax.rowCount ?: -1)
+        buffer.putInt(at + AX_INDEX_OFFSET, ax.index ?: -1)
     }
     return buffer.array()
 }
@@ -93,7 +95,7 @@ private fun putText(buffer: ByteBuffer, at: Int, capacity: Int, text: String) {
 const val MAX_AX_ELEMENTS = 1024
 
 /** `sizeof(struct dxc_ax_element)`; the header asserts the same numbers. */
-const val AX_RECORD_BYTES = 888
+const val AX_RECORD_BYTES = 896
 const val AX_NAME_BYTES = 32
 const val AX_TEXT_BYTES = 256
 const val AX_LINKED_OFFSET = 36
@@ -102,6 +104,8 @@ const val AX_SUBROLE_OFFSET = 88
 const val AX_LABEL_OFFSET = 120
 const val AX_VALUE_OFFSET = 376
 const val AX_HINT_OFFSET = 632
+const val AX_ROW_COUNT_OFFSET = 888
+const val AX_INDEX_OFFSET = 892
 
 const val AX_HAS_VALUE = 1 shl 0
 const val AX_VALUE_IS_NUMBER = 1 shl 1

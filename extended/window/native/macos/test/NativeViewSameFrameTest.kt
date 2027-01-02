@@ -99,8 +99,8 @@ private class RedView : NSView(NSMakeRect(0.0, 0.0, 10.0, 10.0)) {
  * draws, pumped by a timer as an application pumps it. The bars and the slot move together by
  * [STEP] points a frame.
  *
- * The window is key, as an application's window in front is. Its content view is an
- * NSVisualEffectView that follows the window's active state, and only a key window's is live,
+ * The window is key, as an application's window in front is, and transparent: under its drawing
+ * is an NSVisualEffectView that follows the window's active state, and only a key window's is live,
  * blurring what is behind the window. While it was, the window server put the view a frame
  * ahead of the drawing in 2 to 14 of about 90 pictures, with or without a scene; with the same
  * window not key, in none. A test process is not the active application and cannot take the
@@ -111,8 +111,8 @@ private class RedView : NSView(NSMakeRect(0.0, 0.0, 10.0, 10.0)) {
  * green between itself and the bar on one side and covers the other bar's edge; the green rows
  * on each side give how far apart the two are, in pixels.
  *
- * Not CGWindowListCreateImage, which the other image checks here use. For this window, whose
- * content view is a vibrant NSVisualEffectView, it draws the window again when asked rather
+ * Not CGWindowListCreateImage, which the other image checks here use. For this window, which
+ * has a vibrant NSVisualEffectView, it draws the window again when asked rather
  * than returning what was composited: with this turn and no drawing time it put the view a
  * step ahead of the drawing in 61 of 96 images, while none of 93 pictures ScreenCaptureKit
  * took of the same turn had the two apart.
@@ -128,10 +128,16 @@ class NativeViewSameFrameTest {
         sameTurn(withScene = true)
 
     @Test
-    fun the_view_placed_by_the_scene_shows_in_the_same_picture_as_the_frame_that_placed_it() {
-        val label = "native view, placed by the scene"
+    fun the_view_placed_by_the_scene_shows_in_the_same_picture_as_the_frame_that_placed_it() = placedByScene(transparent = true)
+
+    /** The window most applications have, with no effect view. */
+    @Test
+    fun the_view_placed_by_the_scene_shows_in_the_same_picture_in_an_opaque_window() = placedByScene(transparent = false)
+
+    private fun placedByScene(transparent: Boolean) {
+        val label = if (transparent) "native view, placed by the scene" else "native view, placed by the scene, opaque"
         if (!launch(label)) return
-        val window = MacosWindow(name = "native view same frame", width = 360, height = 360)
+        val window = MacosWindow(name = "native view same frame", width = 360, height = 360, transparent = transparent)
         val views = window.nativeViews
         val view = RedView()
         val moving = mutableStateOf(false)
@@ -180,7 +186,7 @@ class NativeViewSameFrameTest {
     private fun sameTurn(withScene: Boolean) {
         val label = if (withScene) "native view, with a scene" else "native view"
         if (!launch(label)) return
-        val window = MacosWindow(name = "native view same frame", width = 360, height = 360)
+        val window = MacosWindow(name = "native view same frame", width = 360, height = 360, transparent = true)
         // The window and its views. With a scene, it is set as an application sets one, and
         // left idle: this test draws every frame itself either way.
         if (withScene) window.setContent {} else window.initWindow()
@@ -267,12 +273,18 @@ class NativeViewSameFrameTest {
                 println("$label: $why; skipped")
                 return
             }
+            // The stream says it has started before it hands over a picture, and a busy machine
+            // takes longer over the first one than the time at rest that is looked at here.
+            val asked = kotlin.time.TimeSource.Monotonic.markNow()
+            while (screen.seen == 0 && asked.elapsedNow().inWholeMilliseconds < 5000) spin(0.01)
+            val waited = asked.elapsedNow().inWholeMilliseconds
             spin(0.4)
             val rest = screen.pictures.toList()
             screen.pictures.clear()
             assertTrue(
                 rest.isNotEmpty() && rest.all { it == 0 },
-                "standing still, the view sits between the two bars: $rest (columns: ${screen.lastColumn})",
+                "standing still, the view sits between the two bars: $rest (columns: ${screen.lastColumn}; " +
+                    "${screen.seen} pictures, the first after $waited ms; samples by status: ${screen.statuses})",
             )
 
             move(true)
@@ -308,6 +320,13 @@ class NativeViewSameFrameTest {
         /** For each picture, the view's distance below the drawing in pixels (negative: above). */
         val pictures = ArrayList<Int>()
         var lastColumn = ""
+
+        /** How many pictures were read, whatever was in them. */
+        var seen = 0
+            private set
+
+        /** How many samples came with each status, pictures or not, for a failure message. */
+        val statuses = LinkedHashMap<Long?, Int>()
         private var stream: SCStream? = null
         private var scale = 1.0
 
@@ -391,6 +410,7 @@ class NativeViewSameFrameTest {
             val attachments = CMSampleBufferGetSampleAttachmentsArray(sample, false)
                 ?.let { interpretObjCPointerOrNull<NSArray>(it.rawValue) }
             val status = (attachments?.takeIf { it.count > 0uL }?.objectAtIndex(0uL) as? NSDictionary)?.objectForKey(SCStreamFrameInfoStatus) as? NSNumber
+            statuses[status?.longValue] = (statuses[status?.longValue] ?: 0) + 1
             if (status?.longValue != SCFrameStatus.SCFrameStatusComplete.value) return
             val buffer = CMSampleBufferGetImageBuffer(sample) ?: return
             CVPixelBufferLockBaseAddress(buffer, kCVPixelBufferLock_ReadOnly)
@@ -409,6 +429,7 @@ class NativeViewSameFrameTest {
                 }
                 val column = Column(cells)
                 lastColumn = column.runs()
+                seen++
                 column.gaps()?.let { (above, below) -> pictures += above - below }
             } finally {
                 CVPixelBufferUnlockBaseAddress(buffer, kCVPixelBufferLock_ReadOnly)

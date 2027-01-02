@@ -5,6 +5,7 @@ import org.thisisthepy.compose.window.AccessibleElement
 import org.thisisthepy.compose.window.AccessibleState
 import org.thisisthepy.compose.window.ElementRole
 import org.thisisthepy.compose.window.activeOptions
+import org.thisisthepy.compose.window.rowSetSizes
 import org.thisisthepy.compose.window.isListBox
 import org.thisisthepy.compose.window.codePointsOf
 
@@ -160,6 +161,24 @@ fun accessibleActionNamed(name: String): Int? = NAMED_ACTIONS.firstOrNull { it.f
 fun attributesOf(role: Int): Map<String, String> =
     if (role == AtspiRole.LANDMARK) mapOf("xml-roles" to "navigation") else emptyMap()
 
+/** On a list: how many rows it has, those out of sight included, as browsers say it for `aria-rowcount`. */
+const val ATTRIBUTE_ROW_COUNT = "rowcount"
+
+/** On an item: which one of its set it is, from 1, and how many the set has. */
+const val ATTRIBUTE_POSITION_IN_SET = "posinset"
+const val ATTRIBUTE_SET_SIZE = "setsize"
+
+/** The object attributes of [element], a node of [role], in a set of [setSize] rows (-1 for none). */
+private fun attributesOf(element: AccessibleElement, role: Int, setSize: Int): Map<String, String> {
+    val said = attributesOf(role)
+    if (element.rowCount < 0 && element.rowIndex < 0) return said
+    return LinkedHashMap(said).apply {
+        if (element.rowCount >= 0) put(ATTRIBUTE_ROW_COUNT, element.rowCount.toString())
+        if (element.rowIndex >= 0) put(ATTRIBUTE_POSITION_IN_SET, (element.rowIndex + 1).toString())
+        if (setSize >= 0) put(ATTRIBUTE_SET_SIZE, setSize.toString())
+    }
+}
+
 /** What a control is announced as. */
 data class Description(
     val role: Int,
@@ -285,6 +304,7 @@ fun atspiTreeOf(
     var focused: Int? = null
     // A combobox's active option (#419), and the list holding one is a list box.
     val active = activeOptions(elements)
+    val setSizes = rowSetSizes(elements, IntArray(elements.size) { if (parents[it] == AtspiTree.FRAME) -1 else byId.getValue(parents[it]) })
     for ((index, element) in elements.withIndex()) {
         val described = describeElement(element).let {
             if (it.role == AtspiRole.LIST && isListBox(elements, index, active)) it.copy(role = AtspiRole.LIST_BOX) else it
@@ -325,6 +345,7 @@ fun atspiTreeOf(
             focusable = element.actions and AccessibleAction.FOCUS != 0 ||
                 element.states and AccessibleState.FOCUSABLE != 0,
             activeDescendant = active[index].takeIf { it >= 0 }?.let { ids[it] },
+            attributes = attributesOf(element, described.role, setSizes[index]),
         )
     }
     return AtspiTree(title, nodes, roots, focused, width, height)
@@ -372,6 +393,8 @@ data class AtspiNode(
     val focusable: Boolean = false,
     /** For a combobox, the id of the option it points at while focus stays in it (#419); else null. */
     val activeDescendant: Int? = null,
+    /** What it reports through `GetAttributes`. */
+    val attributes: Map<String, String> = emptyMap(),
 )
 
 /**
