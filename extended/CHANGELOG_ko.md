@@ -114,6 +114,9 @@
 
 ### Compose 모듈 (`org.thisisthepy.compose`)
 
+- **추가.** `publish-local.sh --ui-test` 는 지정한 네이티브 타깃의 `ui-test` 도 배포합니다. Linux 와
+  Windows 도 됩니다. 애플리케이션이 그곳에서 Compose UI 시험을 돌릴 수 있습니다 (compose-rust#1343).
+
 - **변경.** Skia 데이터로 만드는 글꼴은 이제 ui-skiko 의 `SkiaDataFont(identity, getData, weight,
   style, variationSettings)` 입니다. `Font(identity, data, weight, style)` 를 대신합니다. 글꼴은
   typeface 를 읽을 때마다 데이터를 요청하고 직접 보관하지 않으므로, Compose 의 캐시에 글꼴이 남아

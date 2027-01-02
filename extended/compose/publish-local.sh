@@ -17,6 +17,9 @@
 #              targets other hosts build. The run that publishes the roots takes this, and then
 #              also publishes Material 2 and ui-test for every Skiko target, so that no root
 #              names a variant that is missing.
+#   --ui-test  also publishes ui-test, the library Compose's UI tests are written with, for each
+#              target it is built for: every one but tvOS and watchOS. For an application that
+#              runs its UI tests on Kotlin/Native. The desktop has it without this.
 #
 # Runs from anywhere; the Gradle build is the checkout this script is in. Every module is
 # published at the version gradle.properties gives its line (1.13.0-ext.1 for Compose), so a
@@ -124,6 +127,7 @@ root_skiko_modules=(
 list=0
 all_roots=0
 all_modules=0
+ui_test=0
 targets=()
 gradle_args=()
 while [[ $# -gt 0 ]]; do
@@ -131,8 +135,9 @@ while [[ $# -gt 0 ]]; do
         --list) list=1; shift ;;
         --all-roots) all_roots=1; shift ;;
         --all-modules) all_modules=1; shift ;;
+        --ui-test) ui_test=1; shift ;;
         --) shift; gradle_args=("$@"); break ;;
-        -h|--help) sed -n '2,28p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,31p' "$0"; exit 0 ;;
         desktop|macosArm64|linuxX64|linuxArm64|mingwX64|iosArm64|iosSimulatorArm64|tvosArm64|tvosSimulatorArm64|watchosArm64|watchosArm32|watchosSimulatorArm64|js|wasmJs)
             targets+=("$1"); shift ;;
         *) die "unknown argument '$1'" "known targets: desktop, macosArm64, linuxX64, linuxArm64, mingwX64, iosArm64, iosSimulatorArm64," "tvosArm64, tvosSimulatorArm64, watchosArm64, watchosArm32, watchosSimulatorArm64, js, wasmJs" ;;
@@ -198,6 +203,10 @@ for target in "${targets[@]}"; do
     fi
     if [[ $all_roots -eq 1 && "$target" != desktop && "$target" != tvos* && "$target" != watchos* ]]; then
         for module in "${root_skiko_modules[@]}"; do add_module "$module" "$publication" "?"; done
+    fi
+    # Not optional: asked for by name, so a target that lost it fails here and not in the consumer.
+    if [[ $ui_test -eq 1 && "$target" != desktop && "$target" != tvos* && "$target" != watchos* ]]; then
+        add_module compose:ui:ui-test "$publication"
     fi
     if [[ "$target" == iosArm64 || "$target" == iosSimulatorArm64 ]]; then
         add_task "?:compose:ui:ui-uikit:publish${publication}PublicationToMavenLocal"

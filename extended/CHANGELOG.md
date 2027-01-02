@@ -123,6 +123,10 @@ below do not fit code written against `1.13.0-rc01-ext.2`.
 
 ### Compose modules (`org.thisisthepy.compose`)
 
+- **Feature.** `publish-local.sh --ui-test` also publishes `ui-test` for the native targets named,
+  Linux and Windows among them, so an application can run its Compose UI tests there
+  (compose-rust#1343).
+
 - **Changed.** A font made from Skia data is `SkiaDataFont(identity, getData, weight, style,
   variationSettings)` in ui-skiko, in place of `Font(identity, data, weight, style)`. It asks for
   the data each time a typeface is loaded and keeps none, so its owner can let go of the file while
