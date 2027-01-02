@@ -442,6 +442,10 @@ static int judge_pointer_trail_count;
 // in the low one, so the capture thread reads each whole.
 static volatile LONG judge_pointer_sent[JUDGE_POINTER_TRAIL];
 static volatile LONG judge_pointer_sent_count;
+// More of the sent places, only to print them when a code does not read: they tell whether the
+// arrow in the saved picture stands at a place sent before the ones the judge looks at.
+#define JUDGE_POINTER_LOG 32
+static volatile LONG judge_pointer_log[JUDGE_POINTER_LOG];
 static int judge_covered_marks, judge_covered_codes;
 
 static void judge_line(const char *format, ...) {
@@ -456,6 +460,32 @@ static void judge_line(const char *format, ...) {
     va_start(arguments, format);
     vfprintf(stderr, format, arguments);
     va_end(arguments);
+}
+
+/**
+ * Prints, for a frame whose size code does not read, what the judge knew of the pointer: whether
+ * DXGI calls it shown, the places DXGI gave (its shape's top left) and the places the driver
+ * sent (its hot spot), newest first. All are on the area read, as in the saved picture.
+ */
+static void judge_print_pointer(LONG area_left, LONG area_top, int frame) {
+    char given[256], sent[1024];
+    int used = snprintf(given, sizeof given, "%ld,%ld", desk_left + judge_pointer_x - area_left,
+                        desk_top + judge_pointer_y - area_top);
+    for (int past = 0; past < judge_pointer_trail_count; past++) {
+        used += snprintf(given + used, sizeof given - (size_t)used, " %ld,%ld",
+                         desk_left + judge_pointer_trail_x[past] - area_left,
+                         desk_top + judge_pointer_trail_y[past] - area_top);
+    }
+    LONG count = judge_pointer_sent_count;
+    sent[0] = 0;
+    used = 0;
+    for (LONG i = 1; i <= JUDGE_POINTER_LOG && i <= count; i++) {
+        LONG place = judge_pointer_log[(count - i) % JUDGE_POINTER_LOG];
+        used += snprintf(sent + used, sizeof sent - (size_t)used, " %ld,%ld", (LONG)(int16_t)(place >> 16) - area_left,
+                         (LONG)(int16_t)(place & 0xFFFF) - area_top);
+    }
+    judge_line("probe: POINTER frame %d: %s; DXGI places %s; %ld sent, newest first%s\n", frame,
+               judge_pointer_shown ? "shown" : "not shown", given, count, sent);
 }
 
 /** Calibrates on an image of the window at rest (the driver asked); one when it took. */
@@ -604,6 +634,7 @@ static void judge_frame_on(const struct probe_image *image, LONG area_left, LONG
             judge_line("probe: OTHER-SIZE frame %d at %.1f ms phase %s: the size code does not read (inside the "
                        "border %dx%d)\n",
                        frame, present_ms, name, (int)inner_width, (int)inner_height);
+            judge_print_pointer(area_left, area_top, frame);
         }
     }
     if ((anchor.faulty || see.faulty) && capture_save_dir != NULL && capture_saved < 16) {
@@ -891,7 +922,9 @@ static int drag_lags[4096];
 
 static void send_mouse(DWORD flags, int x, int y) {
     LONG sent = judge_pointer_sent_count;
-    InterlockedExchange(&judge_pointer_sent[sent % JUDGE_POINTER_TRAIL], (LONG)(((ULONG)(uint16_t)x << 16) | (uint16_t)y));
+    LONG place = (LONG)(((ULONG)(uint16_t)x << 16) | (uint16_t)y);
+    InterlockedExchange(&judge_pointer_sent[sent % JUDGE_POINTER_TRAIL], place);
+    InterlockedExchange(&judge_pointer_log[sent % JUDGE_POINTER_LOG], place);
     InterlockedExchange(&judge_pointer_sent_count, sent + 1);
     INPUT input;
     memset(&input, 0, sizeof input);
