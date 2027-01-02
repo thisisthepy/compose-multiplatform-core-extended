@@ -3358,6 +3358,17 @@ static void dxc_switch_frames(int cpu, int32_t width, int32_t height, const char
             (int)dxc_mode_switches);
 }
 
+/** Lets go of the bitmap the CPU frames are drawn into. The next size change makes it again. */
+static void dxc_release_dib(void) {
+    if (dxc_dib == NULL) return;
+    SelectObject(dxc_dib_dc, dxc_dib_previous);
+    DeleteObject(dxc_dib);
+    dxc_dib = NULL;
+    dxc_dib_bits = NULL;
+    dxc_dib_width = 0;
+    dxc_dib_height = 0;
+}
+
 /**
  * Makes sure the DIB holds width x height. Made once at the size of the monitor the
  * window is on and reused; it grows only for a window larger than that monitor.
@@ -3384,12 +3395,7 @@ static int dxc_ensure_dib(int32_t width, int32_t height) {
             return 0;
         }
     }
-    if (dxc_dib != NULL) {
-        SelectObject(dxc_dib_dc, dxc_dib_previous);
-        DeleteObject(dxc_dib);
-        dxc_dib = NULL;
-        dxc_dib_bits = NULL;
-    }
+    dxc_release_dib();
     BITMAPINFO info;
     memset(&info, 0, sizeof info);
     info.bmiHeader.biSize = sizeof info.bmiHeader;
@@ -3535,7 +3541,7 @@ static int dxc_comp_upload_bitmap(int32_t width, int32_t height) {
 
 /**
  * The draw texture as the native device sees it, opened again whenever the draw texture was
- * made again (it only grows). NULL where it cannot be shared.
+ * made again. NULL where it cannot be shared.
  */
 static ID3D11Texture2D *dxc_comp_shared_texture(void) {
     if (dxc_buffers[0] == NULL) {
@@ -4093,6 +4099,9 @@ static void dxc_gpu_return(HWND window) {
     dxc_nv_apply(dxc_w);
     dxc_switch_frames(0, width, height, "the size stopped changing");
     dxc_return_to_gpu(window, width, height);
+    // The picture is in the composition surface. The bitmap is the monitor's size, and the
+    // window may rest for hours before it is resized again.
+    dxc_release_dib();
 }
 
 /**
@@ -6216,12 +6225,20 @@ static void dxc_wait_for_gpu(void) {
     }
 }
 
-// The texture Skia draws into is kept across resizes and only grows: a new committed
-// resource and a new Direct3D 11 wrapper on every drag step are work the step pays for
-// before anything is presented. Skia is told the drawn size, and only that top-left
-// region is copied into the swapchain.
+// The texture Skia draws into is kept while it suits the window (dxc_texture_keeps). Frames of
+// a size that is changing are drawn on the CPU, so no drag step pays for a new one. Skia is told
+// the drawn size, and only that top-left region is copied into the composition surface.
 
 static void dxc_release_texture(void) {
+    // The last frame may still be drawn into it or copied out of it.
+    if (dxc_buffers[0] != NULL) dxc_wait_for_gpu();
+    // The native device's view of it holds the memory as well, and is recognised by the
+    // texture's address, which the next texture can be given.
+    if (dxc_comp_shared != NULL) {
+        ID3D11Texture2D_Release(dxc_comp_shared);
+        dxc_comp_shared = NULL;
+    }
+    dxc_comp_shared_from = NULL;
     if (dxc_wrapped != NULL) {
         ID3D11Resource_Release(dxc_wrapped);
         dxc_wrapped = NULL;
@@ -6254,26 +6271,15 @@ static int dxc_draw_texture_ready(void) {
 /**
  * Makes sure the texture Skia draws into holds width x height: shared with the native
  * Direct3D 11 device, or wrapped for D3D11On12 where there is none.
- * Grows it only when it is too small, and then to at least the monitor the window is on,
- * rounded up to 256, so a drag grows it once at most.
+ * Makes it again when it is too small for the frame or much larger than it (dxc_texture_keeps).
  */
 static int32_t dxc_acquire_buffers(int32_t width, int32_t height) {
-    if (dxc_draw_texture_ready() && width <= dxc_texture_width && height <= dxc_texture_height) {
+    if (dxc_draw_texture_ready() && dxc_texture_keeps(dxc_texture_width, dxc_texture_height, width, height)) {
         return 0;
     }
     dxc_release_texture();
-    MONITORINFO monitor;
-    memset(&monitor, 0, sizeof monitor);
-    monitor.cbSize = sizeof monitor;
-    if (dxc_window != NULL &&
-        GetMonitorInfoW(MonitorFromWindow(dxc_window, MONITOR_DEFAULTTONEAREST), &monitor)) {
-        int32_t monitor_width = (int32_t)(monitor.rcMonitor.right - monitor.rcMonitor.left);
-        int32_t monitor_height = (int32_t)(monitor.rcMonitor.bottom - monitor.rcMonitor.top);
-        if (monitor_width > width) width = monitor_width;
-        if (monitor_height > height) height = monitor_height;
-    }
-    width = (width + 255) / 256 * 256;
-    height = (height + 255) / 256 * 256;
+    width = dxc_texture_side(width);
+    height = dxc_texture_side(height);
     D3D12_HEAP_PROPERTIES heap;
     memset(&heap, 0, sizeof heap);
     heap.Type = D3D12_HEAP_TYPE_DEFAULT;
@@ -6311,7 +6317,7 @@ static int32_t dxc_acquire_buffers(int32_t width, int32_t height) {
     }
     dxc_texture_width = width;
     dxc_texture_height = height;
-    fprintf(stderr, "compose-rust: resize-mode: draw texture -> %dx%d because a frame needed more room\n",
+    fprintf(stderr, "compose-rust: resize-mode: draw texture -> %dx%d to suit the window\n",
             (int)width, (int)height);
     return 0;
 }
@@ -7311,11 +7317,7 @@ void dxc_native_window_release(void *window) {
     dxc_adapter = NULL;
     dxc_abandon_window(adapter);
     if (dxc_dib_dc != NULL) {
-        if (dxc_dib != NULL) {
-            SelectObject(dxc_dib_dc, dxc_dib_previous);
-            DeleteObject(dxc_dib);
-            dxc_dib = NULL;
-        }
+        dxc_release_dib();
         DeleteDC(dxc_dib_dc);
         dxc_dib_dc = NULL;
     }

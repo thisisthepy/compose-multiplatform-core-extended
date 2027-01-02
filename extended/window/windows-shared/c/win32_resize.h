@@ -106,6 +106,28 @@ static int dxc_resize_refused(struct dxc_resize *resize, int32_t width, int32_t 
     return 1;
 }
 
+// How much wider or taller than it needs to be a draw texture may stay before it is made again.
+#define DXC_TEXTURE_SLACK 512
+
+/** The side of a draw texture for [needed] pixels: rounded up to 256, so a small change keeps it. */
+static int32_t dxc_texture_side(int32_t needed) {
+    return (needed + 255) / 256 * 256;
+}
+
+/**
+ * Whether a draw texture of [have_width] by [have_height] is kept for a frame of [width] by
+ * [height]: the frame fits, and the texture is not much larger than it.
+ *
+ * It is the window's size and not the monitor's. Frames of a size that is changing are drawn on
+ * the CPU and never reach this texture, so it is made again once when a drag ends, however many
+ * steps the drag had, and a small window on a 4K monitor does not hold 32 MB for it.
+ */
+static int dxc_texture_keeps(int32_t have_width, int32_t have_height, int32_t width, int32_t height) {
+    return have_width >= width && have_height >= height &&
+           have_width - dxc_texture_side(width) <= DXC_TEXTURE_SLACK &&
+           have_height - dxc_texture_side(height) <= DXC_TEXTURE_SLACK;
+}
+
 /** The reader has taken hold of the window's edge. */
 static void dxc_resize_begin_drag(struct dxc_resize *resize) {
     resize->dragging = 1;

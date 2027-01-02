@@ -283,6 +283,19 @@ static void resize_decisions(void) {
     memset(&resize, 0, sizeof resize);
     int32_t width = 0, height = 0;
 
+    // The draw texture follows the window, not the monitor.
+    CHECK(dxc_texture_side(1) == 256);
+    CHECK(dxc_texture_side(1024) == 1024);
+    CHECK(dxc_texture_side(1025) == 1280);
+    CHECK(dxc_texture_keeps(0, 0, 800, 600) == 0);
+    CHECK(dxc_texture_keeps(1024, 768, 800, 600) == 1);
+    CHECK(dxc_texture_keeps(1024, 768, 1024, 768) == 1);
+    CHECK(dxc_texture_keeps(1024, 768, 1025, 768) == 0);
+    CHECK(dxc_texture_keeps(1024, 768, 1024, 769) == 0);
+    // A window made a little smaller keeps its texture; one back from maximised on 4K does not.
+    CHECK(dxc_texture_keeps(1536, 1024, 1000, 700) == 1);
+    CHECK(dxc_texture_keeps(3840, 2304, 1280, 800) == 0);
+    CHECK(dxc_texture_keeps(1024, 2304, 1000, 700) == 0);
     CHECK(dxc_resize_take(&resize, &width, &height) == 0);
 
     dxc_resize_fitted(&resize, 800, 600);
